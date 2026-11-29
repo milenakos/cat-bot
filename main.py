@@ -452,13 +452,16 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
     global_user = await User.get_or_create(user_id=profile.user_id)
     if global_user.tutorial_state < 10:
         # tutorial
-        nav_view_data.append({"emoji": "📚", "callback": tutorial.callback, "style": ButtonStyle.green, "custom_id": "nav:tutorial"})
+        nav_view_data.append({"emoji": "❓", "callback": tutorial.callback, "style": ButtonStyle.green, "custom_id": "nav:tutorial"})
     elif len(data.news_list) > len(global_user.news_state.strip()) or global_user.news_state.strip()[last_active_article] == "0":
         # unread news
-        nav_view_data.append({"emoji": "📰", "callback": news.callback, "style": ButtonStyle.green, "custom_id": "nav:news"})
+        nav_view_data.append({"emoji": "❗️", "callback": news.callback, "style": ButtonStyle.green, "custom_id": "nav:news"})
     elif not global_user.premium:
         # premium cta
-        nav_view_data.append({"emoji": "👑", "callback": premium, "custom_id": "nav:premium"})
+        emo = random.choice(["👑", "💎", "✨", "☔", "🌠", "💫"])
+        if current == "👑":
+            current = emo
+        nav_view_data.append({"emoji": emo, "callback": premium, "custom_id": "nav:premium"})
     else:
         # rain cta
         nav_view_data.append({"emoji": "☔", "url": "https://catbot.shop/"})
