@@ -19,6 +19,7 @@
 import datetime
 import io
 import re
+from urllib.parse import urlparse
 
 import discord
 import requests
@@ -50,12 +51,23 @@ COLOR_BOT_BADGE = (88, 101, 242)
 COLOR_GUILD_BADGE = (70, 70, 77)
 
 FETCH_TIMEOUT = (5, 10)
+FETCH_MAX_BYTES = 25 * 1024 * 1024
+FETCH_HOSTS = {"discord.com", "cdn.discordapp.com", "media.discordapp.net"}
 
 
 def _fetch_url(url: str) -> bytes:
-    with requests.get(url, timeout=FETCH_TIMEOUT) as resp:
-        resp.raise_for_status()
-        return resp.content
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in FETCH_HOSTS:
+        raise ValueError(f"refusing to fetch {url}")
+    with requests.get(url, timeout=FETCH_TIMEOUT, allow_redirects=False, stream=True) as resp:
+        if resp.status_code != 200:
+            raise ValueError(f"unexpected status {resp.status_code} for {url}")
+        buf = bytearray()
+        for chunk in resp.iter_content(65536):
+            buf.extend(chunk)
+            if len(buf) > FETCH_MAX_BYTES:
+                raise ValueError(f"response too large for {url}")
+        return bytes(buf)
 
 
 FONTS = {
@@ -304,9 +316,10 @@ def msg2img(message: discord.Message, member: discord.User | discord.Member) -> 
 
     attachment: Image.Image | None = None
     for a in attachments:
-        if not a.content_type or "image" not in a.content_type:
+        url = a.proxy_url
+        if not url or not a.content_type or "image" not in a.content_type:
             continue
-        raw = _fetch_image(a.url)
+        raw = _fetch_image(url)
         if raw is None:
             continue
         attachment = _scale_to_box(raw, (MAX_ATTACH_WIDTH, MAX_ATTACH_HEIGHT))
