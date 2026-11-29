@@ -455,7 +455,7 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
         nav_view_data.append({"emoji": "❓", "callback": tutorial.callback, "style": ButtonStyle.green, "custom_id": "nav:tutorial"})
     elif len(data.news_list) > len(global_user.news_state.strip()) or global_user.news_state.strip()[last_active_article] == "0":
         # unread news
-        nav_view_data.append({"emoji": "❗️", "callback": news.callback, "style": ButtonStyle.green, "custom_id": "nav:news"})
+        nav_view_data.append({"emoji": "❗", "callback": news.callback, "style": ButtonStyle.green, "custom_id": "nav:news"})
     elif not global_user.premium:
         # premium cta
         emo = random.choice(["👑", "💎", "✨", "☔", "🌠", "💫"])
