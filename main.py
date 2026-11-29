@@ -3209,6 +3209,23 @@ Enjoy your goods!"""
                     except Exception:
                         pass
 
+                user.total_catches += 1
+                user.last_catch = int(time.time())
+                user.last_catch_channel = message.channel.id
+                if do_time:
+                    user.total_catch_time += int(time_caught)
+
+                # handle fastest and slowest catches
+                if do_time and time_caught < user.time:
+                    user.time = time_caught
+                if do_time and time_caught > user.timeslow:
+                    user.timeslow = time_caught
+
+                if channel.cat_rains > 0:
+                    user.rain_participations += 1
+
+                await user.save()
+
                 if server.legacy_catching:
                     await asyncio.gather(delete_cat(), send_confirm())
                 else:
@@ -3226,23 +3243,6 @@ Enjoy your goods!"""
 
                 log_stats("precatch", {"amount": "1", "cattype": channel.cattype})
                 log_stats("postcatch", {"amount": str(silly_amount), "cattype": le_emoji})
-
-                user.total_catches += 1
-                user.last_catch = int(time.time())
-                user.last_catch_channel = message.channel.id
-                if do_time:
-                    user.total_catch_time += int(time_caught)
-
-                # handle fastest and slowest catches
-                if do_time and time_caught < user.time:
-                    user.time = time_caught
-                if do_time and time_caught > user.timeslow:
-                    user.timeslow = time_caught
-
-                if channel.cat_rains > 0:
-                    user.rain_participations += 1
-
-                await user.save()
 
                 if sparkle_fired and not user.lucky:
                     await achemb(message, "lucky", "send")
