@@ -2126,11 +2126,6 @@ async def play_minigame(interaction: discord.Interaction, belated: dict | None =
                     correct = True
             case "Trash":
                 correct = False
-            case "Divine":
-                try:
-                    correct = int(answer_clean) == int(answer)
-                except Exception:
-                    correct = False
             case "eGirl":
                 # need atleast 10 signals
                 signals = 0
