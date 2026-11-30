@@ -1,4 +1,11 @@
 #!/bin/sh
+
+# dont run this directly!
+# this is supposed to be run at runtime by docker, we git pull here so that
+# git commands (including hot restarts) are possible when running
+# if you are using docker, deploy the provided Dockerfile
+# if not, just start bot.py (or creator.py if clustering)
+
 set -eu
 
 : "${GIT_REPO:?Set GIT_REPO to the repository URL}"
@@ -25,4 +32,6 @@ ln -sf /data/emojis_cache.json "$APP_DIR/config/emojis_cache.json"
 ln -sfn /data/stats.py "$APP_DIR/stats.py"
 
 cd "$APP_DIR"
+
+# edit this to "bot.py" if not clustering
 exec python creator.py
