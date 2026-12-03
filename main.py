@@ -5291,7 +5291,7 @@ Global, buy anything from [the store](https://catbot.shop) to unlock.
 
     async def render_inventory(interaction: discord.Interaction) -> None:
         assert message.guild is not None
-        embed_view, give_achs = await gen_inventory(message.guild.id, person_id, message if person_id == message.user else None)
+        embed_view, give_achs = await gen_inventory(message.guild.id, person_id, interaction if person_id == message.user else None)
 
         view = LayoutView(timeout=VIEW_TIMEOUT)
         if person_id == message.user:
@@ -6523,7 +6523,7 @@ async def packs(message: discord.Interaction):
         await interaction.response.edit_message(view=view)
 
         await asyncio.sleep(1)
-        await message.edit_original_response(view=await pack_result_view(embed, force_back=True))
+        await interaction.edit_original_response(view=await pack_result_view(embed, force_back=True))
         await grant_pack_aches(interaction, user, upgrades=highest_upgrades, has_fail=has_fails)
         await advance_tutorial(interaction)
 
@@ -6637,7 +6637,7 @@ async def battlepass(message: discord.Interaction):
 
         await global_user.refresh_from_db()
         if global_user.vote_time_topgg + 12 * 3600 > time.time():
-            await progress(message, user, "vote")
+            await progress(interaction, user, "vote")
             await global_user.refresh_from_db()
 
         await user.refresh_from_db()
@@ -6840,9 +6840,6 @@ async def prism(message: discord.Interaction, person: discord.User | discord.Mem
         user_boost = round((global_boost + 0.05 * math.log(2 * user_count + 1)) * 100, 3)
         prism_texts = []
 
-        if person_id == message.user and user_count != 0:
-            await achemb(message, "prism", "followup")
-
         order_map = {name: index for index, name in enumerate(prism_names)}
         prisms = all_prisms if not person else user_prisms
         prisms.sort(key=lambda p: order_map.get(p.name, float("inf")))
@@ -7000,6 +6997,8 @@ If you craft a prism, you will ***lose*** one of every cat type in the proccess.
             assert person_id is not None
             total_count, user_count, global_boost, user_boost, prism_texts = await regen_texts()
             await interaction.response.edit_message(view=await gen_page())
+            if person_id == message.user and user_count != 0:
+                await achemb(interaction, "prism", "followup")
 
         if person:
             user_select = discord.ui.UserSelect(placeholder="Filter by owner...", min_values=0, max_values=1, default_values=[person])
@@ -7030,6 +7029,8 @@ If you craft a prism, you will ***lose*** one of every cat type in the proccess.
 
     total_count, user_count, global_boost, user_boost, prism_texts = await regen_texts()
     await send_or_edit(message, view=await gen_page())
+    if person_id == message.user and user_count != 0:
+        await achemb(message, "prism", "followup", message.user)
 
 
 @bot.tree.command(description="do cats even eat apples")
@@ -7292,16 +7293,17 @@ async def tictactoe(message: discord.Interaction, person: discord.Member):
         game_over = wins != [-1] or tie
 
         second_line = ""
+        end_winner = None
         if wins != [-1]:
             if board[wins[0]] == "❌":
                 second_line = f"{players[0].mention} (X) won!"
-                await end_game(0)
+                end_winner = 0
             elif board[wins[0]] == "⭕":
                 second_line = f"{players[1].mention} (O) won!"
-                await end_game(1)
+                end_winner = 1
         elif tie:
             second_line = "its a tie!"
-            await end_game(-1)
+            end_winner = -1
         else:
             second_line = f"{players[current_turn].mention}'s turn ({'X' if current_turn == 0 else 'O'})"
 
@@ -7332,6 +7334,9 @@ async def tictactoe(message: discord.Interaction, person: discord.Member):
         else:
             await interaction.response.send_message(view=view)
             do_edit = True
+
+        if end_winner is not None:
+            await end_game(end_winner, interaction)
 
         if not bot_is_playing or not players[current_turn].bot or wins != [-1] or tie or bot_turn_in_progress:
             return
@@ -7364,7 +7369,7 @@ async def tictactoe(message: discord.Interaction, person: discord.Member):
         current_turn = 1 - current_turn
         await finish_turn(interaction)
 
-    async def end_game(winner: int) -> None:
+    async def end_game(winner: int, interaction: discord.Interaction) -> None:
         assert message.guild is not None
 
         if players[0] == players[1]:
@@ -7378,14 +7383,14 @@ async def tictactoe(message: discord.Interaction, person: discord.Member):
         users[1].ttt_played += 1
         if winner != -1:
             users[winner].ttt_won += 1
-            await achemb(message, "ttt_win", "followup", players[winner])
+            await achemb(interaction, "ttt_win", "followup", players[winner])
         else:
             users[0].ttt_draws += 1
             users[1].ttt_draws += 1
             if players[0] == bot.user:
-                await progress(message, users[1], "ttc")
+                await progress(interaction, users[1], "ttc")
             if players[1] == bot.user:
-                await progress(message, users[0], "ttc")
+                await progress(interaction, users[0], "ttc")
         await users[0].save()
         await users[1].save()
 
@@ -7510,7 +7515,7 @@ async def fish(message: discord.Interaction):
 
             fish_lock.discard((interaction.guild.id, interaction.user.id))
 
-            await progress(message, profile, "fish")
+            await progress(interaction, profile, "fish")
 
         view = LayoutView(timeout=10)
         button = Button(label="Pull!", style=ButtonStyle.blurple)
@@ -7780,7 +7785,7 @@ async def gift(
 
             await interaction.response.edit_message(view=None)
             await interaction.followup.send(f"You paid the tax of {tax_amount:,} {gift_type} {plural('cat', tax_amount)}!")
-            await achemb(message, "good_citizen", "followup")
+            await achemb(interaction, "good_citizen", "followup")
             if user[f"cat_{gift_type}"] < 0:
                 bot.loop.create_task(debt_cutscene(interaction, user))
 
@@ -7791,7 +7796,7 @@ async def gift(
 
             await interaction.response.edit_message(view=None)
             await interaction.followup.send(f"You evaded the tax of {tax_amount:,} {gift_type} {plural('cat', tax_amount)}.")
-            await achemb(message, "secret", "followup")
+            await achemb(interaction, "secret", "followup")
 
         button = Button(label="Pay 20% tax", style=ButtonStyle.green)
         button.callback = pay
@@ -7986,41 +7991,41 @@ async def trade(message: discord.Interaction, other_user: discord.User):
 
             await interaction.response.edit_message(content="Trade finished!", embed=embed, view=None)
 
-            await achemb(message, "extrovert", "followup")
-            await achemb(message, "extrovert", "followup", other_user)
+            await achemb(interaction, "extrovert", "followup", person1.user)
+            await achemb(interaction, "extrovert", "followup", person2.user)
 
             if cat_count >= 1000:
-                await achemb(message, "capitalism", "followup")
-                await achemb(message, "capitalism", "followup", other_user)
+                await achemb(interaction, "capitalism", "followup", person1.user)
+                await achemb(interaction, "capitalism", "followup", person2.user)
 
             if person1.value + person2.value == 0:
-                await achemb(message, "absolutely_nothing", "followup")
-                await achemb(message, "absolutely_nothing", "followup", other_user)
+                await achemb(interaction, "absolutely_nothing", "followup", person1.user)
+                await achemb(interaction, "absolutely_nothing", "followup", person2.user)
 
             if person2.value - person1.value >= 100:
-                await achemb(message, "profit", "followup")
+                await achemb(interaction, "profit", "followup", person1.user)
             if person1.value - person2.value >= 100:
-                await achemb(message, "profit", "followup", other_user)
+                await achemb(interaction, "profit", "followup", person2.user)
 
             if person1.value > person2.value:
-                await achemb(message, "scammed", "followup")
+                await achemb(interaction, "scammed", "followup", person1.user)
             if person2.value > person1.value:
-                await achemb(message, "scammed", "followup", other_user)
+                await achemb(interaction, "scammed", "followup", person2.user)
 
             if person1.value == person2.value and (
                 person1.gives_cats != person2.gives_cats or person1.gives_packs != person2.gives_packs or person1.gives_rain != person2.gives_rain
             ):
-                await achemb(message, "perfectly_balanced", "followup")
-                await achemb(message, "perfectly_balanced", "followup", other_user)
+                await achemb(interaction, "perfectly_balanced", "followup", person1.user)
+                await achemb(interaction, "perfectly_balanced", "followup", person2.user)
 
-            await progress(message, person1.profile, "trade")
-            await progress(message, person2.profile, "trade")
+            await progress(interaction, person1.profile, "trade")
+            await progress(interaction, person2.profile, "trade")
             return
 
         await interaction.response.edit_message(embed=embed, view=view)
 
         if active_user == person1 and active_user.accept and person2.user == bot.user:
-            await achemb(message, "desperate", "followup")
+            await achemb(interaction, "desperate", "followup")
 
     async def gen_embed() -> tuple[discord.Embed, View | None]:
         if blackhole:
@@ -8339,7 +8344,7 @@ async def bakery(message: discord.Interaction):
         elif count < 5:
             await achemb(interaction, "coffee", "followup")
         if profile.misc_quest.strip() == quest:
-            await progress(message, profile, quest)
+            await progress(interaction, profile, quest)
 
     def make_grind_button(field: str, quest: str, emoji: str, label: str) -> Button:
         button = Button(emoji=emoji, label=label, style=ButtonStyle.blurple)
@@ -8455,7 +8460,7 @@ async def bakery(message: discord.Interaction):
                 raise
 
             if success:
-                await achemb(message, "baker", "followup")
+                await achemb(interaction, "baker", "followup")
 
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(await nav_row(profile, "🧩"))
@@ -8618,7 +8623,7 @@ async def slots(message: discord.Interaction):
                 "you get kicked from the casino because you are already there, and two of you playing at once would cause a glitch in the universe",
                 ephemeral=True,
             )
-            await achemb(message, "paradoxical_gambler", "followup")
+            await achemb(interaction, "paradoxical_gambler", "followup")
             return
         await profile.refresh_from_db()
         await interaction.response.defer()
@@ -8629,7 +8634,7 @@ async def slots(message: discord.Interaction):
 
         casino_lock.add((message.guild.id, message.user.id))
 
-        await progress(message, profile, "slots2")
+        await progress(interaction, profile, "slots2")
 
         variants = ["🍒", "🍋", "🍇", "🔔", "⭐", ":seven:"]
         reel_durations = [6, 10, 13]
@@ -8744,13 +8749,13 @@ async def slots(message: discord.Interaction):
         myview.add_item(embed)
         await interaction.edit_original_response(view=myview)
 
-        await achemb(message, "gambling_one", "followup")
+        await achemb(interaction, "gambling_one", "followup")
         if profile.casino_balance == 0:
-            await achemb(message, "failed_gambler", "followup")
+            await achemb(interaction, "failed_gambler", "followup")
         if profile.blackjacks + profile.slot_spins + profile.roulette_spins >= 50:
-            await achemb(message, "gambling_two", "followup")
+            await achemb(interaction, "gambling_two", "followup")
         if big_win:
-            await achemb(message, "big_win_slots", "followup")
+            await achemb(interaction, "big_win_slots", "followup")
 
     async def modal_select(interaction: discord.Interaction) -> None:
         if interaction.user != message.user:
@@ -8838,7 +8843,7 @@ async def roulette(message: discord.Interaction):
                 "you get kicked from the casino because you are already there, and two of you playing at once would cause a glitch in the universe",
                 ephemeral=True,
             )
-            await achemb(message, "paradoxical_gambler", "followup")
+            await achemb(interaction, "paradoxical_gambler", "followup")
             return
 
         casino_lock.add((message.guild.id, message.user.id))
@@ -8922,16 +8927,16 @@ async def roulette(message: discord.Interaction):
 
         casino_lock.discard((message.guild.id, message.user.id))
 
-        await achemb(message, "gambling_one", "followup")
+        await achemb(interaction, "gambling_one", "followup")
         if win:
-            await progress(message, user, "roulette")
+            await progress(interaction, user, "roulette")
             await achemb(interaction, "roulette_winner", "followup")
         if funny_win:
             await achemb(interaction, "roulette_prodigy", "followup")
         if user.casino_balance == 0:
-            await achemb(message, "failed_gambler", "followup")
+            await achemb(interaction, "failed_gambler", "followup")
         if user.blackjacks + user.slot_spins + user.roulette_spins >= 50:
-            await achemb(message, "gambling_two", "followup")
+            await achemb(interaction, "gambling_two", "followup")
 
     async def modal_select(interaction: discord.Interaction) -> None:
         if interaction.user != message.user:
@@ -9124,18 +9129,18 @@ async def blackcat(message: discord.Interaction):
             view.add_item(embed)
             await interaction.edit_original_response(view=view)
 
-            await achemb(message, "gambling_one", "followup")
+            await achemb(interaction, "gambling_one", "followup")
             if win:
-                await achemb(message, "blackjacker", "followup")
-                await progress(message, user, "blackcat")
+                await achemb(interaction, "blackjacker", "followup")
+                await progress(interaction, user, "blackcat")
             if score == 21:
-                await achemb(message, "twenty_one", "followup")
+                await achemb(interaction, "twenty_one", "followup")
             if win and score == 0:
-                await achemb(message, "all_or_nothing", "followup")
+                await achemb(interaction, "all_or_nothing", "followup")
             if user.casino_balance == 0:
-                await achemb(message, "failed_gambler", "followup")
+                await achemb(interaction, "failed_gambler", "followup")
             if user.blackjacks + user.slot_spins + user.roulette_spins >= 50:
-                await achemb(message, "gambling_two", "followup")
+                await achemb(interaction, "gambling_two", "followup")
 
         await show_game(interaction)
 
@@ -9206,7 +9211,7 @@ async def chaos(message: discord.Interaction):
 
         profile = await Profile.get_or_create(guild_id=message.guild.id, user_id=interaction.user.id)
         if profile.misc_quest.strip() == "chaos":
-            await progress(message, profile, "chaos")
+            await progress(interaction, profile, "chaos")
 
     await click(message, True)
 
@@ -9265,7 +9270,7 @@ async def roll(message: discord.Interaction, sides: int | None = None):
             await interaction.response.edit_message(content=text, view=view)
 
         if sides == 6 and roll == 6:
-            await progress(message, user, "roll")
+            await progress(interaction, user, "roll")
 
     button.callback = roll_and_respond
     await roll_and_respond(message, is_first=True)
@@ -9361,7 +9366,7 @@ async def pig(message: discord.Interaction):
         await interaction.response.edit_message(view=view)
 
         if last_score >= 40:
-            await progress(message, profile, "pig")
+            await progress(interaction, profile, "pig")
         if last_score >= 50:
             await achemb(interaction, "pig50", "followup")
         if last_score >= 100:
@@ -11331,7 +11336,7 @@ async def leaderboards(
             await interaction.response.send_message(view=myview)
 
         if leader:
-            await achemb(message, "leader", "followup")
+            await achemb(interaction, "leader", "followup", message.user)
 
         if global_user.tutorial_state == 5:
             global_user.tutorial_state = 6
