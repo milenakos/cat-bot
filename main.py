@@ -366,6 +366,17 @@ def log_stats(key: str, tags: dict | None = None, value: float = 1) -> None:
     logger.debug("Cat Bot - %s", json.dumps({"name": str(key), "gauge": {"value": int(value)}, "tags": tags or {}}))
 
 
+def nav_callback(callback: Callable, emoji: str | None = None) -> Callable:
+    async def wrapper(interaction: discord.Interaction) -> None:
+        tags = {"target": callback.__name__}
+        if emoji:
+            tags["emoji"] = emoji
+        log_stats("nav", tags)
+        await callback(interaction)
+
+    return wrapper
+
+
 async def fetch_dm_channel(user: User) -> discord.abc.Messageable:
     if user.dm_channel_id:
         return bot.get_partial_messageable(user.dm_channel_id)
@@ -477,7 +488,7 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
             custom_id=entry.get("custom_id"),
         )
         if entry.get("callback"):
-            button.callback = entry["callback"]
+            button.callback = nav_callback(entry["callback"], entry["emoji"] if entry.get("custom_id") == "nav:premium" else None)
         row.add_item(button)
     return row
 
@@ -498,7 +509,7 @@ def minigame_row(current: str | None) -> ActionRow:
             style=ButtonStyle.blurple if current == entry["emoji"] else ButtonStyle.gray,
             custom_id=entry["custom_id"],
         )
-        button.callback = entry["callback"]
+        button.callback = nav_callback(entry["callback"])
         row.add_item(button)
     return row
 
@@ -530,7 +541,8 @@ async def inventory_row(profile: Profile, current: str) -> ActionRow:
             disabled=entry["callback"] is None,
             custom_id=entry["custom_id"],
         )
-        button.callback = entry["callback"]
+        if entry["callback"] is not None:
+            button.callback = nav_callback(entry["callback"])
         row.add_item(button)
     return row
 
@@ -553,7 +565,7 @@ def casino_row(user: Profile, current: str) -> ActionRow:
             custom_id=entry.get("custom_id"),
         )
         if entry["callback"] is not None:
-            button.callback = entry["callback"]
+            button.callback = nav_callback(entry["callback"])
         row.add_item(button)
     return row
 
@@ -601,7 +613,7 @@ def register_persistent_rows() -> None:
             persistent.add_item(row)
             row = ActionRow()
         button = Button(label="\u200b", custom_id=custom_id)
-        button.callback = callback
+        button.callback = callback if custom_id.startswith("refresh:") else nav_callback(callback)
         row.add_item(button)
     persistent.add_item(row)
     bot.add_view(persistent)
