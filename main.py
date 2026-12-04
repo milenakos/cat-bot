@@ -33,7 +33,7 @@ import time
 import traceback
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 import aiohttp
 import anyio
@@ -305,6 +305,8 @@ murdered = False
 # loops in dpy can randomly break, i check if is been over X minutes since last loop to restart it
 last_loop_time = 0
 
+vote_server = None
+
 server_count = "..."
 
 
@@ -368,13 +370,18 @@ def log_stats(key: str, tags: dict | None = None, value: float = 1) -> None:
 
 def nav_callback(callback: Callable, emoji: str | None = None) -> Callable:
     async def wrapper(interaction: discord.Interaction) -> None:
-        tags = {"target": callback.__name__}
+        tags = {"target": getattr(callback, "__name__", str(callback))}
         if emoji:
             tags["emoji"] = emoji
         log_stats("nav", tags)
         await callback(interaction)
 
     return wrapper
+
+
+def as_button_callback(callback: Callable) -> Callable:
+    # :godlikeaysm:
+    return callback
 
 
 async def fetch_dm_channel(user: User) -> discord.abc.Messageable:
@@ -451,8 +458,17 @@ def impostor_check(interaction: discord.Interaction) -> bool:
     return bool(interaction.message) and bool(interaction.message.interaction_metadata) and interaction.message.interaction_metadata.user != interaction.user
 
 
+class NavButton(TypedDict):
+    emoji: NotRequired[str]
+    label: NotRequired[str]
+    callback: NotRequired[Callable]
+    url: NotRequired[str]
+    custom_id: NotRequired[str]
+    style: NotRequired[ButtonStyle]
+
+
 async def nav_row(profile: Profile, current: str) -> ActionRow:
-    nav_view_data = [
+    nav_view_data: list[NavButton] = [
         {"emoji": "🎒", "callback": inventory.callback, "custom_id": "nav:inventory"},
         {"emoji": "⬆️", "callback": battlepass.callback, "custom_id": "nav:battlepass"},
         {"emoji": "ach", "callback": achievements.callback, "custom_id": "nav:achievements"},
@@ -494,7 +510,7 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
 
 
 def minigame_row(current: str | None) -> ActionRow:
-    minigame_view_data = [
+    minigame_view_data: list[NavButton] = [
         {"emoji": "🎰", "callback": casino.callback, "custom_id": "mini:casino"},
         {"emoji": "🐟", "callback": fish.callback, "custom_id": "mini:fish"},
         {"emoji": "🍪", "callback": bakery.callback, "custom_id": "mini:bakery"},
@@ -515,28 +531,28 @@ def minigame_row(current: str | None) -> ActionRow:
 
 
 async def inventory_row(profile: Profile, current: str) -> ActionRow:
-    prism_count = await Prism.count("guild_id = $1 AND user_id = $2", profile.guild_id, profile.user_id)
-    prism_callback = prism.callback if profile.collecter or prism_count else None
-    inventory_view_data = [
+    inventory_view_data: list[NavButton] = [
         {"emoji": "nicecat", "callback": inventory.callback, "custom_id": "inv:cats"},
         {"emoji": "goldpack", "callback": packs.callback, "custom_id": "inv:packs"},
         {"emoji": "☔", "callback": rain.callback, "custom_id": "inv:rain"},
-        {"emoji": "prism", "callback": prism_callback, "custom_id": "inv:prism"},
     ]
+    prism_count = await Prism.count("guild_id = $1 AND user_id = $2", profile.guild_id, profile.user_id)
+    if profile.collecter or prism_count:
+        inventory_view_data.append({"emoji": "prism", "callback": prism.callback, "custom_id": "inv:prism"})
 
     if not profile.dark_market_active:
-        inventory_view_data.append({"emoji": "catnip_disabled", "callback": None, "custom_id": "inv:catnip"})
+        inventory_view_data.append({"emoji": "catnip_disabled", "custom_id": "inv:catnip"})
     else:
         hours_left = math.ceil((profile.catnip_active - time.time()) / 3600)
         inventory_view_data.append(
-            {"emoji": "catnip", "callback": catnip.callback, "label": f"{hours_left}h" if hours_left > 0 else None, "custom_id": "inv:catnip"}
+            {"emoji": "catnip", "callback": catnip.callback, "label": f"{hours_left}h" if hours_left > 0 else "", "custom_id": "inv:catnip"}
         )
 
     row = ActionRow()
     for entry in inventory_view_data:
         button = Button(
             label=entry.get("label", None),
-            emoji=get_emoji(entry["emoji"]),
+            emoji=get_emoji(entry["emoji"]) if entry.get("emoji") else None,
             style=ButtonStyle.blurple if current == entry["emoji"] else ButtonStyle.gray,
             disabled=entry["callback"] is None,
             custom_id=entry["custom_id"],
@@ -548,8 +564,8 @@ async def inventory_row(profile: Profile, current: str) -> ActionRow:
 
 
 def casino_row(user: Profile, current: str) -> ActionRow:
-    casino_view_data = [
-        {"emoji": "↘️", "callback": None},
+    casino_view_data: list[NavButton] = [
+        {"emoji": "↘️"},
         {"emoji": "🎰", "callback": slots, "custom_id": "casino:slots"},
         {"emoji": "🎡", "callback": roulette, "custom_id": "casino:roulette"},
         {"emoji": "🃏", "callback": blackcat, "custom_id": "casino:blackcat"},
@@ -576,7 +592,7 @@ def register_persistent_rows() -> None:
             view.stop()
 
     persistent = LayoutView(timeout=None)
-    persistent._catbot_persistent_rows = True  # type: ignore[attr-defined]
+    persistent._catbot_persistent_rows = True  # type: ignore
 
     buttons = [
         ("nav:inventory", inventory.callback),
@@ -613,7 +629,7 @@ def register_persistent_rows() -> None:
             persistent.add_item(row)
             row = ActionRow()
         button = Button(label="\u200b", custom_id=custom_id)
-        button.callback = callback if custom_id.startswith("refresh:") else nav_callback(callback)
+        button.callback = as_button_callback(callback) if custom_id.startswith("refresh:") else nav_callback(callback)
         row.add_item(button)
     persistent.add_item(row)
     bot.add_view(persistent)
@@ -624,7 +640,7 @@ async def achemb(
     message: discord.Message | discord.Interaction,
     ach_id: str,
     send_type: str,
-    author_string: discord.abc.User | None = None,
+    author_string: discord.abc.User | discord.Member | None = None,
 ) -> None:
     if not author_string:
         if isinstance(message, discord.Message):
@@ -931,6 +947,12 @@ async def multi_progress(message: discord.Message | discord.Interaction, user: P
             user = return_user
 
 
+class LevelData(TypedDict):
+    xp: int
+    reward: str
+    amount: int
+
+
 async def progress(message: discord.Message | discord.Interaction, user: Profile, quest: str, is_belated: bool = False, refetch: bool = True) -> Profile:
     if refetch:
         await refresh_quests(user)
@@ -1001,11 +1023,12 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
     log_stats("quest", {"quest": quest})
     old_xp = user.progress
     level_complete_embeds = []
+
     if user.battlepass >= len(config.battle["seasons"][str(user.season)]):
-        level_data = {"xp": 2000, "reward": "Mystery", "amount": 1}
+        level_data: LevelData = {"xp": 2000, "reward": "Mystery", "amount": 1}
         level_text = "Extra Rewards"
     else:
-        level_data = config.battle["seasons"][str(user.season)][user.battlepass]
+        level_data: LevelData = config.battle["seasons"][str(user.season)][user.battlepass]
         level_text = f"Level {user.battlepass + 1}"
 
     new_level_text = None
@@ -1019,7 +1042,6 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
                 user.reminder_season = get_next_season_start()
             xp_progress -= active_level_data["xp"]
             user.progress = xp_progress
-            cat_emojis = None
             pack_chosen = None
             if active_level_data["reward"] in cattypes:
                 user[f"cat_{active_level_data['reward']}"] += active_level_data["amount"]
@@ -1034,34 +1056,28 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
                 user[f"pack_{active_level_data['reward'].lower()}"] += 1
             await user.save()
 
-            if not cat_emojis:
-                packs_ping = get_command_mention("packs")
-                if active_level_data["reward"] == "Rain":
-                    description = f"You got ☔ {active_level_data['amount']} Rain Minutes!"
-                elif active_level_data["reward"] in cattypes:
-                    description = (
-                        f"You got {get_emoji(active_level_data['reward'].lower() + 'cat')} {active_level_data['amount']} {active_level_data['reward']}!"
-                    )
-                elif pack_chosen:
-                    description = (
-                        f"You got a {get_emoji('mysterypack')} -> {get_emoji(pack_chosen.lower() + 'pack')} {pack_chosen} pack!\nDo {packs_ping} to open it!"
-                    )
-                else:
-                    description = (
-                        f"You got a {get_emoji(active_level_data['reward'].lower() + 'pack')} {active_level_data['reward']} pack!\nDo {packs_ping} to open it!"
-                    )
-                title = f"Level {user.battlepass} Complete!"
+            packs_ping = get_command_mention("packs")
+            if active_level_data["reward"] == "Rain":
+                description = f"You got ☔ {active_level_data['amount']} Rain Minutes!"
+            elif active_level_data["reward"] in cattypes:
+                description = f"You got {get_emoji(active_level_data['reward'].lower() + 'cat')} {active_level_data['amount']} {active_level_data['reward']}!"
+            elif pack_chosen:
+                description = (
+                    f"You got a {get_emoji('mysterypack')} -> {get_emoji(pack_chosen.lower() + 'pack')} {pack_chosen} pack!\nDo {packs_ping} to open it!"
+                )
             else:
-                description = f"You got {cat_emojis}!"
-                title = "Bonus Complete!"
+                description = (
+                    f"You got a {get_emoji(active_level_data['reward'].lower() + 'pack')} {active_level_data['reward']} pack!\nDo {packs_ping} to open it!"
+                )
+            title = f"Level {user.battlepass} Complete!"
             embed_level_up = Container(f"## {title}", description, accent_color=Colors.yellow)
             level_complete_embeds.append(embed_level_up)
 
             if user.battlepass >= len(config.battle["seasons"][str(user.season)]):
-                active_level_data = {"xp": 2000, "reward": "Mystery", "amount": 1}
+                active_level_data: LevelData = {"xp": 2000, "reward": "Mystery", "amount": 1}
                 new_level_text = "Extra Rewards"
             else:
-                active_level_data = config.battle["seasons"][str(user.season)][user.battlepass]
+                active_level_data: LevelData = config.battle["seasons"][str(user.season)][user.battlepass]
                 new_level_text = f"Level {user.battlepass + 1}"
 
         assert new_level_text is not None
@@ -1108,7 +1124,9 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
     return user
 
 
-async def progress_embed(user: Profile, level_data: dict, current_xp: int, old_xp: int, quest_data: dict, diff: int, level_text: str) -> discord.ui.Container:
+async def progress_embed(
+    user: Profile, level_data: LevelData, current_xp: int, old_xp: int, quest_data: dict, diff: int, level_text: str
+) -> discord.ui.Container:
     percentage_before = int(old_xp / level_data["xp"] * 10)
     percentage_after = int(current_xp / level_data["xp"] * 10)
     percenteage_left = 10 - percentage_after
@@ -2359,7 +2377,7 @@ async def on_message(message: discord.Message) -> None:
         return
 
     guild_id = get_guild_id(message)
-    server = None
+    server: Server | None = None
 
     # here are some automation hooks for giving out purchases and similiar
     if config.RAIN_CHANNEL_ID and message.channel.id == config.RAIN_CHANNEL_ID and text.lower().startswith("cat!rain"):
@@ -2409,8 +2427,7 @@ Enjoy your goods!"""
         discord.MessageType.guild_incident_report_false_alarm,
         discord.MessageType.purchase_notification,
     ]:
-        if not server:
-            server = await Server.get_or_create(server_id=guild_id)
+        server = await Server.get_or_create(server_id=guild_id)
         if await check_channel_setupped(server, message.channel):
             await message.add_reaction(get_emoji("staring_cat"))
         react_count += 1
@@ -2434,8 +2451,7 @@ Enjoy your goods!"""
         if (vow_perc >= 0.82) or total_illegal >= 2:
             try:
                 if reactions_ratelimit.get(guild_id, 0) < 30:
-                    if not server:
-                        server = await Server.get_or_create(server_id=guild_id)
+                    server = await Server.get_or_create(server_id=guild_id)
                     if await check_channel_setupped(server, message.channel):
                         await message.add_reaction(get_emoji("staring_cat"))
                     react_count += 1
@@ -4632,7 +4648,7 @@ async def last(message: discord.Interaction):
 
     view = View(timeout=VIEW_TIMEOUT)
     button = Button(emoji="🔄", label="Refresh", custom_id="refresh:last")
-    button.callback = last.callback  # pyright: ignore[reportAttributeAccessIssue]
+    button.callback = as_button_callback(last.callback)
     view.add_item(button)
 
     kwargs = {"ephemeral": True} if message.type == discord.InteractionType.application_command else {}
@@ -5061,9 +5077,9 @@ async def gen_inventory(
     row = None
     if me_msg:
         stats_button = Button(label="Stats")
-        stats_button.callback = stats_command.callback  # pyright: ignore[reportAttributeAccessIssue] (pyright cant understand the beauty of this)
+        stats_button.callback = as_button_callback(stats_command.callback)
         lb_button = Button(label="Leaderboards")
-        lb_button.callback = leaderboards.callback  # pyright: ignore[reportAttributeAccessIssue]
+        lb_button.callback = as_button_callback(leaderboards.callback)
         row = ActionRow(stats_button, lb_button)
 
     if "discordapp" in user.image:
@@ -5119,6 +5135,7 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
         return await do_funny(message)
     if not person_id:
         person_id = message.user
+    assert isinstance(person_id, discord.User | discord.Member)
     person = await Profile.get_or_create(guild_id=message.guild.id, user_id=person_id.id)
     user = await User.get_or_create(user_id=message.user.id)
     view_user = await User.get_or_create(user_id=person_id.id)
@@ -5127,6 +5144,7 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
     async def confirm_report(interaction: discord.Interaction) -> None:
         try:
             ch = bot.get_partial_messageable(config.REPORT_CHANNEL_ID)
+            assert isinstance(person_id, discord.User | discord.Member)
             await ch.send(f"⚠️ {person_id.id} has been reported.")
         except Exception:
             pass
@@ -5134,6 +5152,7 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
 
     async def report_profile(interaction: discord.Interaction) -> None:
         assert bot.user is not None
+        assert isinstance(person_id, discord.User | discord.Member)
         if person_id.id == bot.user.id:
             await interaction.response.send_message("do you really hate me that much", ephemeral=True)
             return
@@ -5146,6 +5165,7 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
         )
 
     async def edit_profile(interaction: discord.Interaction, edit: bool | None = None) -> None:
+        assert isinstance(person_id, discord.User | discord.Member)
         if interaction.user.id != person_id.id:
             await do_funny(interaction)
             return
@@ -5303,6 +5323,7 @@ Global, buy anything from [the store](https://catbot.shop) to unlock.
 
     async def render_inventory(interaction: discord.Interaction) -> None:
         assert message.guild is not None
+        assert isinstance(person_id, discord.User | discord.Member)
         embed_view, give_achs = await gen_inventory(message.guild.id, person_id, interaction if person_id == message.user else None)
 
         view = LayoutView(timeout=VIEW_TIMEOUT)
@@ -5432,32 +5453,26 @@ async def rain_end(message: discord.Message, channel: Channel, force_summary: di
             default_role = await guild.fetch_role(guild.id)
 
             assert not isinstance(api_channel, discord.Thread)
-            me_overwrites = api_channel.overwrites_for(me)
-            me_overwrites.send_messages = True
-
-            everyone_overwrites = api_channel.overwrites_for(default_role)
-            current_perm = everyone_overwrites.send_messages
-            everyone_overwrites.send_messages = False
+            current_perm = api_channel.overwrites_for(bot.user).send_messages
 
             await asyncio.gather(
-                api_channel.set_permissions(default_role, overwrite=everyone_overwrites),
-                api_channel.set_permissions(me, overwrite=me_overwrites),
+                api_channel.set_permissions(default_role, send_messages=False),
+                api_channel.set_permissions(me, send_messages=True),
             )
 
             lock_success = True
-            unlock_info = (api_channel, default_role, everyone_overwrites, current_perm)
+            unlock_info = (api_channel, default_role, current_perm)
         except Exception:
             pass
 
     def schedule_unlock(delay: float) -> None:
         if unlock_info is None:
             return
-        api_channel, default_role, everyone_overwrites, current_perm = unlock_info
+        api_channel, default_role, current_perm = unlock_info
 
         async def wait_and_unlock():
             await asyncio.sleep(delay)
-            everyone_overwrites.send_messages = current_perm
-            await api_channel.set_permissions(default_role, overwrite=everyone_overwrites)
+            await api_channel.set_permissions(default_role, send_messages=current_perm)
 
         bot.loop.create_task(wait_and_unlock())
 
@@ -6025,7 +6040,7 @@ def scratch_emoji(item: str) -> str:
 async def start_scratch_game(
     interaction: discord.Interaction,
     user: Profile,
-    owner: discord.abc.User,
+    owner: discord.abc.User | discord.Member,
     *,
     finish_view: Callable[[LayoutView, Profile], Awaitable[None]] | None = None,
     on_complete: Callable[[discord.Interaction], Awaitable[None]] | None = None,
@@ -6799,7 +6814,7 @@ async def battlepass(message: discord.Interaction):
         embed.add_item(TextDisplay(description))
 
         refresh_button = Button(emoji="🔄", label="Refresh", style=ButtonStyle.blurple, custom_id="refresh:battlepass")
-        refresh_button.callback = battlepass.callback  # pyright: ignore[reportAttributeAccessIssue]
+        refresh_button.callback = as_button_callback(battlepass.callback)
 
         if user.reminders_enabled:
             reminder_button = Button(emoji="🔕", style=ButtonStyle.blurple)
@@ -7187,7 +7202,7 @@ Currently winning: {winner}"""
         view.add_item(embed)
 
         button = Button(emoji="🔄", label="Refresh", style=ButtonStyle.blurple, custom_id="refresh:snake")
-        button.callback = snake.callback  # pyright: ignore[reportAttributeAccessIssue]
+        button.callback = as_button_callback(snake.callback)
         button2 = Button(emoji="🔔", label="Toggle Move DMs", style=ButtonStyle.blurple)
         button2.callback = toggle_dms
         view.add_item(ActionRow(button, button2))
@@ -7873,7 +7888,7 @@ async def trade(message: discord.Interaction, other_user: discord.User):
     assert message.guild is not None
 
     class TradeUser:
-        def __init__(self, user: discord.abc.User, profile: Profile, global_user: User) -> None:
+        def __init__(self, user: discord.abc.User | discord.Member, profile: Profile, global_user: User) -> None:
             assert bot.user is not None
             self.user = user
             self.profile = profile
@@ -8343,7 +8358,7 @@ async def bakery(message: discord.Interaction):
 
         count = profile[field]
         back_button = Button(label="Back", style=ButtonStyle.gray, emoji="⬅️", custom_id="refresh:bakery")
-        back_button.callback = bakery.callback  # pyright: ignore[reportAttributeAccessIssue]
+        back_button.callback = as_button_callback(bakery.callback)
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(ActionRow(make_grind_button(field, quest, emoji, f"{count:,}"), back_button))
         await interaction.response.edit_message(view=view)
@@ -8387,7 +8402,7 @@ async def bakery(message: discord.Interaction):
                     pass
 
         refresh_button = Button(label="Refresh", emoji="🔄", custom_id="refresh:bakery")
-        refresh_button.callback = bakery.callback  # pyright: ignore[reportAttributeAccessIssue]
+        refresh_button.callback = as_button_callback(bakery.callback)
         grind_row = ActionRow(
             make_grind_button("cookies", "cookie", "🍪", f"{profile.cookies:,}"),
             make_grind_button("coffees", "coffee", "☕", f"{profile.coffees:,}"),
@@ -10732,7 +10747,7 @@ async def achievements(message: discord.Interaction):
             embed.add_item(ActionRow(*buttons[i : i + 2]))
 
         button = Button(label="Refresh", emoji="🔄", style=ButtonStyle.blurple, custom_id="refresh:achievements")
-        button.callback = achievements.callback  # pyright: ignore[reportAttributeAccessIssue]
+        button.callback = as_button_callback(achievements.callback)
         view.add_item(await nav_row(user, "ach"))
         view.add_item(embed)
         view.add_item(ActionRow(button))
@@ -11000,7 +11015,8 @@ async def leaderboards(
             top_rows, total_count, interaction_row = results[0], results[1], results[2]
             message_row = interaction_row if interaction.user.id == message.user.id else results[3]
 
-            total_count = total_count or 0
+            if not isinstance(total_count, int):
+                total_count = 0
             last_page = max(0, (total_count - 1) // show_amount) if total_count else 0
             if page_number > last_page:
                 page_number = last_page
@@ -11010,7 +11026,8 @@ async def leaderboards(
             result = list(page_rows)
             visible_user_ids = {row["user_id"] for row in result}
             for row in (interaction_row, message_row):
-                if row and row["user_id"] not in visible_user_ids:
+                assert isinstance(row, asyncpg.Record)
+                if row["user_id"] not in visible_user_ids:
                     result.append(row)
                     visible_user_ids.add(row["user_id"])
             return page_rows, result
@@ -11062,7 +11079,7 @@ async def leaderboards(
                 case "Cats":
                     unit = "cats"
                     catalog_button = Button(label="Catalogue")
-                    catalog_button.callback = catalogue.callback  # pyright: ignore[reportAttributeAccessIssue]
+                    catalog_button.callback = as_button_callback(catalogue.callback)
                     if specific_cat != "All":
                         col = f'"cat_{specific_cat}"'
                         query = f"SELECT user_id, {col}, cat_auras FROM profile WHERE guild_id = $1 AND {col} > 0"
@@ -11758,7 +11775,7 @@ async def owner_restart(ctx: commands.Context) -> None:
         pass
     if vote_server:
         await vote_server.cleanup()
-    await bot.cat_bot_reload_hook("db" in ctx.message.content)  # pyright: ignore
+    await bot.cat_bot_reload_hook("db" in ctx.message.content)  # type: ignore
 
 
 @bot.command(name="sync")
@@ -11837,7 +11854,7 @@ async def owner_sql(ctx: commands.Context, *, query: str) -> None:
     elif len(result) < 1900:
         await ctx.reply(result)
     else:
-        await ctx.reply(file=discord.File(io.StringIO(result), filename="result.txt"))  # pyright: ignore[reportArgumentType]
+        await ctx.reply(file=discord.File(io.BytesIO(result.encode()), filename="result.txt"))
 
 
 @bot.command(name="transfer")
@@ -11899,7 +11916,7 @@ async def owner_find(ctx: commands.Context, user_id: int, guild_id: int | None =
     if len(result) < 1900:
         await ctx.reply(result)
     else:
-        await ctx.reply(file=discord.File(io.StringIO(result), filename="result.txt"))  # pyright: ignore[reportArgumentType]
+        await ctx.reply(file=discord.File(io.BytesIO(result.encode()), filename="result.txt"))
 
 
 async def move_prisms(conn, from_profile: Profile, to_guild_id: int, to_user_id: int) -> int:
@@ -12328,7 +12345,7 @@ def patch_view_store() -> None:
     VS = _uiv.ViewStore
     if getattr(VS, "_catbot_patched", False):
         return
-    VS._catbot_patched = True  # pyright: ignore[reportAttributeAccessIssue]
+    VS._catbot_patched = True  # type: ignore
     orig_add, orig_untrack = VS.add_view, VS.remove_message_tracking
 
     def remove_message_tracking(self, message_id):
@@ -12398,10 +12415,10 @@ async def setup(bot2: commands.AutoShardedBot) -> None:
     bot2.tree.add_command(admin_group)
 
     # copy all the events
-    bot2.on_message = on_message  # type: ignore
+    bot2.on_message = on_message
     bot2.on_raw_message_edit = on_raw_message_edit  # type: ignore
-    bot2.on_command_error = on_command_error  # type: ignore
-    bot2.on_error = on_error  # type: ignore
+    bot2.on_command_error = on_command_error
+    bot2.on_error = on_error
     bot2.on_ready = on_ready  # type: ignore
     bot2.on_connect = on_connect  # type: ignore
     bot2.on_interaction = on_interaction  # type: ignore
@@ -12414,7 +12431,6 @@ async def setup(bot2: commands.AutoShardedBot) -> None:
 
     config.SOFT_RESTART_TIME = time.time()
 
-    vote_server = None
     if config.WEBHOOK_VERIFY and (not config.CLUSTERING or config.CLUSTERING_ZERO):
         app = web.Application()
         app.add_routes(

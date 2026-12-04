@@ -105,6 +105,8 @@ bot = commands.AutoShardedBot(
     shard_count=shard_count,
 )
 
+listener_conn: None | asyncpg.connection.Connection = None
+
 
 @bot.event
 async def setup_hook() -> None:
@@ -125,7 +127,7 @@ async def reload(reload_db: bool) -> None:
     except commands.ExtensionNotLoaded:
         pass
     if reload_db:
-        if config.CLUSTERING:
+        if config.CLUSTERING and listener_conn:
             await listener_conn.remove_listener("restarts", reload_call)
             await catpg._get_pool().release(listener_conn)
         await database.close()
@@ -147,13 +149,13 @@ async def reload_call(conn: asyncpg.Connection, pid: int, channel: str, payload:
 
 
 async def shutdown() -> None:
-    if config.CLUSTERING:
+    if config.CLUSTERING and listener_conn:
         await listener_conn.remove_listener("restarts", reload_call)
         await catpg._get_pool().release(listener_conn)
     await database.close()
 
 
-bot.cat_bot_reload_hook = reload  # pyright: ignore
+bot.cat_bot_reload_hook = reload  # type: ignore
 
 
 try:

@@ -18,7 +18,7 @@ GIT_REPO_LINK = "https://raw.githubusercontent.com/milenakos/cat-bot/main"
 
 # theme for cat catching emojis, set to None for the default set
 # can be "birthday", "halloween", or "old"; see emojis.py to download a theme
-EMOJI = None
+EMOJI: None | str = None
 
 # dsn of a sentry-compatible service for error logging
 SENTRY_DSN = os.environ.get("sentry_dsn")
@@ -56,7 +56,7 @@ belated_catchers = {}
 cat_cought_rain = {}
 rain_starter = {}
 belated_catchers = {}
-CLUSTERING = False
-CLUSTERING_ZERO = False
-HARD_RESTART_TIME = 0
-SOFT_RESTART_TIME = 0
+CLUSTERING: bool = False
+CLUSTERING_ZERO: bool = False
+HARD_RESTART_TIME: float = 0
+SOFT_RESTART_TIME: float = 0
