@@ -7003,12 +7003,14 @@ If you craft a prism, you will ***lose*** one of every cat type in the proccess.
         view.add_item(await inventory_row(profile, "prism"))
 
         last_page = max(0, (len(prism_texts) - 1) // 26)
-        buttons = [
-            Button(emoji="⏪", disabled=bool(page_number == 0), custom_id="first"),
-            Button(emoji="⬅️", disabled=bool(page_number == 0), custom_id=str(page_number - 1)),
-            Button(emoji="➡️", disabled=bool(page_number >= last_page), custom_id=str(page_number + 1)),
-            Button(emoji="⏩", disabled=bool(page_number >= last_page), custom_id="last"),
-        ]
+        buttons = []
+        if last_page > 0:
+            if last_page > 1:
+                buttons.append(Button(emoji="⏪", disabled=bool(page_number == 0), custom_id="first"))
+            buttons.append(Button(emoji="⬅️", disabled=bool(page_number == 0), custom_id=str(page_number - 1)))
+            buttons.append(Button(emoji="➡️", disabled=bool(page_number >= last_page), custom_id=str(page_number + 1)))
+            if last_page > 1:
+                buttons.append(Button(emoji="⏩", disabled=bool(page_number >= last_page), custom_id="last"))
         for button in buttons:
             button.callback = change_page
 
@@ -7036,7 +7038,7 @@ If you craft a prism, you will ***lose*** one of every cat type in the proccess.
         craft_button = Button(label="Craft!", style=ButtonStyle.blurple, emoji=icon)
         craft_button.callback = craft_prism
 
-        embed = Container(
+        components = [
             Section(f"## {icon}{target} Cat Prisms", craft_button),
             (
                 "Prisms are a tradeable power-up which occasionally bumps cat rarity up by one. "
@@ -7046,11 +7048,12 @@ If you craft a prism, you will ***lose*** one of every cat type in the proccess.
             f"""-# Server Prisms: {total_count} | Boost Chance: {round(global_boost * 100, 3)}%
 -# {person_id.name}'s Prisms: {user_count} | Boost Chance: {user_boost}%""",
             "===",
-            ActionRow(*buttons),
-            ActionRow(user_select),
-        )
+        ]
+        if buttons:
+            components.append(ActionRow(*buttons))
+        components.append(ActionRow(user_select))
 
-        view.add_item(embed)
+        view.add_item(Container(*components))
 
         return view
 
