@@ -577,10 +577,10 @@ def casino_row(user: Profile, current: str) -> ActionRow:
             label=entry.get("label", None),
             emoji=entry["emoji"],
             style=ButtonStyle.blurple if current == entry["emoji"] else ButtonStyle.gray,
-            disabled=entry["callback"] is None,
+            disabled=entry.get("callback", None) is None,
             custom_id=entry.get("custom_id"),
         )
-        if entry["callback"] is not None:
+        if entry.get("callback", None) is not None:
             button.callback = nav_callback(entry["callback"])
         row.add_item(button)
     return row
