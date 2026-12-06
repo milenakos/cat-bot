@@ -6683,10 +6683,16 @@ async def battlepass(message: discord.Interaction):
 
         has_bad = False
 
+        button = Button(emoji=get_emoji("goldpack"), custom_id="inv:packs")
+        button.callback = nav_callback(packs.callback)
+
         view = LayoutView(timeout=VIEW_TIMEOUT)
         embed = Container(
-            f"## Cattlepass Season {user.season}",
-            f"Season ends <t:{timestamp}:R>",
+            Section(
+                f"## Cattlepass Season {user.season}",
+                f"Season ends <t:{timestamp}:R>",
+                button,
+            ),
             "===",
         )
 
