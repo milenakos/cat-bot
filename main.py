@@ -8436,7 +8436,7 @@ async def bakery(message: discord.Interaction):
                     ),
                     "-# 1 Chef Pack per user per week",
                     "===",
-                    ActionRow(Button(label="Bake.gg", url="https://bake.gg/"), refresh_button),
+                    ActionRow(Button(label="Invite Bake.gg", url="https://bake.gg/invite?type=user&utm_source=catbot"), refresh_button),
                 )
             )
             view.add_item(grind_row)
