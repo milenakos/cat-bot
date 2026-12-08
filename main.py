@@ -539,6 +539,8 @@ async def inventory_row(profile: Profile, current: str) -> ActionRow:
     prism_count = await Prism.count("guild_id = $1 AND user_id = $2", profile.guild_id, profile.user_id)
     if profile.collecter or prism_count:
         inventory_view_data.append({"emoji": "prism", "callback": prism.callback, "custom_id": "inv:prism"})
+    else:
+        inventory_view_data.append({"emoji": "prism", "custom_id": "inv:prism"})
 
     if not profile.dark_market_active:
         inventory_view_data.append({"emoji": "catnip_disabled", "custom_id": "inv:catnip"})
