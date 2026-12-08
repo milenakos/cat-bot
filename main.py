@@ -2631,7 +2631,7 @@ Enjoy your goods!"""
             if message.channel.id in config.belated_catchers:
                 current_time = message.created_at.timestamp()
                 belated = config.belated_catchers[message.channel.id]
-                is_rain = belated.get("is_rain", False)
+                is_rain = belated.get("late_rain", belated.get("is_rain", False))
                 catch_window = 3 if server.legacy_catching else (1 if is_rain else 5)
                 if (
                     channel
@@ -2727,6 +2727,7 @@ Enjoy your goods!"""
                 "timestamp": message.created_at.timestamp(),
                 "cattype": channel.cattype,
                 "is_rain": cat_rain_end or channel.cat_rains > 0,
+                "late_rain": cat_rain_end or channel.cat_rains > 0,
                 "late_catchers": [(message.author.id, None)],
                 "full_event": asyncio.Event(),
             }
@@ -3030,6 +3031,7 @@ Enjoy your goods!"""
                         suffix_string += f"\n{get_emoji(f'{channel.cattype.lower()}cat_r')} Rainbow aura for {channel.cattype} cat unlocked!!!"
 
                 # calculate prism boost
+                was_raining = cat_rain_end or channel.cat_rains > 0
                 global_boost = 0.06 * math.log(2 * total_count + 1)
                 user_boost = global_boost + 0.05 * math.log(2 * user_count + 1)
                 did_boost = False
@@ -3084,6 +3086,11 @@ Enjoy your goods!"""
                             else:
                                 config.cat_cought_rain[channel.channel_id] = {}
                                 config.rain_starter[channel.channel_id] = message.author.id
+                                if not server.legacy_catching and not was_raining:
+                                    # wait out the boosted catch's full late-catching window before the first rain cat spawns
+                                    decided_time = 6
+                                    channel.rain_should_end = int(time.time() + decided_time)
+                                    channel.yet_to_spawn = int(time.time() + decided_time + 10)
                                 bot.loop.create_task(rain_recovery_loop(channel))
 
                     boost_icon = get_aura_emoji(le_old_emoji, user.cat_auras)
@@ -3198,6 +3205,9 @@ Enjoy your goods!"""
 
                 is_rain_catch = cat_rain_end or channel.cat_rains > 0
                 belated_entry["is_rain"] = is_rain_catch
+                # a catch boosted into starting a rain still gets the full late-catching window
+                belated_is_rain = is_rain_catch and was_raining
+                belated_entry["late_rain"] = belated_is_rain
 
                 async def send_confirm() -> discord.Message | None:
                     nonlocal suffix_string
@@ -3264,7 +3274,7 @@ Enjoy your goods!"""
                     bot.loop.create_task(
                         belated_window_task(
                             send_target.get_partial_message(cat_temp),
-                            1 if is_rain_catch else 5,
+                            1 if belated_is_rain else 5,
                             bonus_chance,
                             result,
                             is_rain=is_rain_catch,
