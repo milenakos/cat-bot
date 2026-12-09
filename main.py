@@ -3070,9 +3070,9 @@ Enjoy your goods!"""
                         le_emoji = cattypes[-1]
                         if not channel.forcespawned and server.do_rain:
                             if idx_shift == len(cattypes) + 1:
-                                rainboost = 1200
-                            else:
                                 rainboost = 600
+                            else:
+                                rainboost = 300
                             log_stats("boost_to_rain", {"length": str(rainboost)})
                             channel.cat_rains += int(rainboost / 60) * 22
                             force_rain_summary = config.cat_cought_rain.get(channel.channel_id, {}).copy()
