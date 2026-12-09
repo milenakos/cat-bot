@@ -3084,6 +3084,7 @@ Enjoy your goods!"""
                                 await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
                                 await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
                             else:
+                                await message.channel.send(f"# ‼️ PRISM BOOST STARTED {rainboost // 60}M RAIN ‼️")
                                 config.cat_cought_rain[channel.channel_id] = {}
                                 config.rain_starter[channel.channel_id] = message.author.id
                                 if not server.legacy_catching and not was_raining:
