@@ -3028,7 +3028,11 @@ Enjoy your goods!"""
                         new_auras = user.cat_auras.copy()
                         new_auras[type_idx] = "r"
                         user.cat_auras = new_auras
-                        suffix_string += f"\n{get_emoji(f'{channel.cattype.lower()}cat_r')} Rainbow aura for {channel.cattype} cat unlocked!!!"
+                        suffix_aura_emoji = get_emoji(f"{channel.cattype.lower()}cat_r")
+                        suffix_string += f"\n{suffix_aura_emoji} Rainbow aura for {channel.cattype} cat unlocked!!!"
+                        if channel.cat_rains > 0 or cat_rain_end:
+                            auras = config.cat_cought_rain.setdefault(channel.channel_id, {}).setdefault("_auras", {})
+                            auras.setdefault(f"<@{user.user_id}>", []).append(suffix_aura_emoji)
 
                 # calculate prism boost
                 was_raining = cat_rain_end or channel.cat_rains > 0
@@ -5523,6 +5527,8 @@ async def rain_end(message: discord.Message, channel: Channel, force_summary: di
         reverse_mapping = {}
 
         for thing_type, user_ids in rain_server.items():
+            if thing_type == "_auras":
+                continue
             for user_id in user_ids:
                 if user_id not in reverse_mapping:
                     reverse_mapping[user_id] = []
@@ -5531,6 +5537,7 @@ async def rain_end(message: discord.Message, channel: Channel, force_summary: di
         schedule_unlock(max(10, len(reverse_mapping) * 2))
 
         starter_id = config.rain_starter.get(channel.channel_id, 0)
+        rainbow_unlocks = rain_server.get("_auras", {})
         evil_types = []
         epic_fail = False
         thingtypes = sorted(cattypes + pack_names, key=lambda t: thing_values[t])
@@ -5563,7 +5570,11 @@ async def rain_end(message: discord.Message, channel: Channel, force_summary: di
                 disambig = f"({len(cat_types)})"
                 if pack_amount:
                     disambig = f"({len(cat_types) - pack_amount} {get_emoji('finecat')}, {pack_amount} {get_emoji('woodenpack')})"
-                part_one += f"{user_id} {disambig}{show_cats}\n"
+                if rainbow_unlocks.get(user_id, []):
+                    aura_note = f"; 🔓{''.join(rainbow_unlocks[user_id])}"
+                else:
+                    aura_note = ""
+                part_one += f"{user_id} {disambig}{show_cats}{aura_note}\n"
 
             if not lock_success and not epic_fail:
                 part_one += "-# 💡 Cat Bot will automatically lock the channel for a few seconds after a rain if you give it `Manage Permissions`"
