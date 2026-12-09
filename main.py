@@ -11059,6 +11059,8 @@ async def leaderboards(
             result = list(page_rows)
             visible_user_ids = {row["user_id"] for row in result}
             for row in (interaction_row, message_row):
+                if row is None:
+                    continue
                 assert isinstance(row, asyncpg.Record)
                 if row["user_id"] not in visible_user_ids:
                     result.append(row)
