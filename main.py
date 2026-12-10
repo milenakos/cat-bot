@@ -9064,10 +9064,12 @@ async def blackcat(message: discord.Interaction):
         await user.save()
 
         score = 0
-        stand_debounce = False
+        finished = False
 
         async def hit_callback(interaction: discord.Interaction) -> None:
             nonlocal score
+            if finished:
+                return
             if interaction.user != message.user:
                 await do_funny(interaction)
                 return
@@ -9079,13 +9081,11 @@ async def blackcat(message: discord.Interaction):
                 await show_game(interaction)
 
         async def stand_callback(interaction: discord.Interaction) -> None:
-            nonlocal stand_debounce
-            if stand_debounce:
+            if finished:
                 return
             if interaction.user != message.user:
                 await do_funny(interaction)
                 return
-            stand_debounce = True
             await finish(interaction, busted=False)
 
         async def show_game(interaction: discord.Interaction) -> None:
@@ -9105,7 +9105,10 @@ async def blackcat(message: discord.Interaction):
             await interaction.response.edit_message(view=view)
 
         async def finish(interaction: discord.Interaction, busted: bool = False) -> None:
-            nonlocal score
+            nonlocal score, finished
+            if finished:
+                return
+            finished = True
             assert bot.user is not None
 
             dealer_score = 0
