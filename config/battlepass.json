@@ -868,9 +868,9 @@
     },
     "weekly": {
       "catch": {"emoji": "nicecat", "title": "Catch 70 cats", "progress": 70},
-      "brave+": {"emoji": "bravecat", "title": "Catch 9 cats rarer than Brave", "progress": 9},
-      "superior+": {"emoji": "superiorcat", "title": "Catch 3 cats rarer than Superior", "progress": 3},
-      "wild+": {"emoji": "wildcat", "title": "Catch 23 cats rarer than Wild", "progress": 23},
+      "brave+": {"emoji": "rickrollcat", "title": "Catch 9 Rickroll or rarer cats", "progress": 9},
+      "superior+": {"emoji": "trashcat", "title": "Catch 3 Trash or rarer cats", "progress": 3},
+      "wild+": {"emoji": "gremlincat", "title": "Catch 22 Gremlin or rarer cats", "progress": 22},
       "fine": {"emoji": "finecat", "title": "Catch 18 Fine cats", "progress": 18},
       "rare": {"emoji": "rarecat", "title": "Catch 6 Rare cats", "progress": 6},
       "sus": {"emoji": "suscat", "title": "Catch 3 Sus cats", "progress": 3},
