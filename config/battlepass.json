@@ -854,7 +854,7 @@
     },
     "misc": {
       "slots2": {"emoji": "🎰", "title": "Spin /casino slots 5 times", "xp_min": 250, "xp_max": 350, "progress": 5},
-      "achievement": {"emoji": "cat_throphy", "title": "Get an /achievement", "xp_min": 200, "xp_max": 300, "progress": 1},
+      "achievement": {"emoji": "ach", "title": "Get an /achievement", "xp_min": 200, "xp_max": 300, "progress": 1},
       "trade": {"emoji": "💱", "title": "Complete a /trade", "xp_min": 270, "xp_max": 370, "progress": 1},
       "ttc": {"emoji": "⭕", "title": "Tie Cat Bot 3x in /tictactoe", "xp_min": 270, "xp_max": 370, "progress": 3},
       "roll": {"emoji": "🎲", "title": "/Roll a 6 on default dice", "xp_min": 175, "xp_max": 225, "progress": 1},
