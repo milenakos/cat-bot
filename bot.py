@@ -120,23 +120,13 @@ async def setup_hook() -> None:
 
 
 async def reload(reload_db: bool) -> None:
-    global listener_conn
-
     try:
         await bot.unload_extension("main")
     except commands.ExtensionNotLoaded:
         pass
     if reload_db:
-        if config.CLUSTERING and listener_conn:
-            await listener_conn.remove_listener("restarts", reload_call)
-            await catpg._get_pool().release(listener_conn)
-        await database.close()
-        importlib.reload(database)
         importlib.reload(catpg)
-        await database.connect()
-        if config.CLUSTERING:
-            listener_conn = await catpg._get_pool().acquire()
-            await listener_conn.add_listener("restarts", reload_call)
+        importlib.reload(database)
     await bot.load_extension("main")
 
 

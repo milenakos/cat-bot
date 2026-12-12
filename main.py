@@ -7044,7 +7044,7 @@ If you craft a prism, you will ***lose*** one of every cat type in the proccess.
             total_count, user_count, global_boost, user_boost, prism_texts = await regen_texts()
             await interaction.response.edit_message(view=await gen_page())
             if person_id == message.user and user_count != 0:
-                await achemb(interaction, "prism", "followup")
+                await achemb(interaction, "prism", "followup", message.user)
 
         if person:
             user_select = discord.ui.UserSelect(placeholder="Filter by owner...", min_values=0, max_values=1, default_values=[person])
