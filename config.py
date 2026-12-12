@@ -50,13 +50,13 @@ REPORT_CHANNEL_ID = 967080927937323138
 
 
 # config.py is used as a place to store persistent data, do not modify these
-filtered_errors = []
-battle = {}
-belated_catchers = {}
-cat_cought_rain = {}
-rain_starter = {}
-belated_catchers = {}
-CLUSTERING: bool = False
-CLUSTERING_ZERO: bool = False
-HARD_RESTART_TIME: float = 0
-SOFT_RESTART_TIME: float = 0
+# only set defaults when missing so importlib.reload doesn't wipe them
+filtered_errors = globals().get("filtered_errors", [])
+battle = globals().get("battle", {})
+belated_catchers = globals().get("belated_catchers", {})
+cat_cought_rain = globals().get("cat_cought_rain", {})
+rain_starter = globals().get("rain_starter", {})
+CLUSTERING: bool = globals().get("CLUSTERING", False)
+CLUSTERING_ZERO: bool = globals().get("CLUSTERING_ZERO", False)
+HARD_RESTART_TIME: float = globals().get("HARD_RESTART_TIME", 0)
+SOFT_RESTART_TIME: float = globals().get("SOFT_RESTART_TIME", 0)
