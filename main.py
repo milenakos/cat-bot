@@ -2334,6 +2334,791 @@ async def on_raw_message_edit(payload: discord.RawMessageUpdateEvent) -> None:
         await temp_message_queue[payload.message_id].put("ok")
 
 
+async def catch_cat(message: discord.Message) -> None:
+    assert isinstance(message.channel, GuildMessageable)
+    guild_id = get_guild_id(message)
+    user, channel, server = await asyncio.gather(
+        Profile.get_or_create(guild_id=guild_id, user_id=message.author.id),
+        Channel.get_or_none(channel_id=message.channel.id),
+        Server.get_or_create(server_id=guild_id),
+    )
+    if not server.name_style_set:
+        try:
+            # set the bot display name style
+            await bot.http.request(
+                discord.http.Route("PATCH", f"/guilds/{guild_id}/members/@me"),
+                json={"display_name_font_id": 3, "display_name_effect_id": 5, "display_name_colors": [16738816]},
+            )
+            server.name_style_set = True
+            await server.save()
+        except Exception:
+            pass
+    if not channel or not channel.cattype:
+        return
+    if (
+        not channel
+        or not channel.cat
+        or channel.cat in temp_catches_storage
+        or user.timeout > time.time()
+        or (server.anti_double_catch and user.last_catch_channel != message.channel.id and user.last_catch + 300 > time.time())
+    ):
+        # laugh at this user
+        do_laugh = channel and channel.cat_rains == 0 and pointlaugh_ratelimit.get(message.channel.id, 0) < 10
+
+        # belated catching
+        if message.channel.id in config.belated_catchers:
+            current_time = message.created_at.timestamp()
+            belated = config.belated_catchers[message.channel.id]
+            is_rain = belated.get("late_rain", belated.get("is_rain", False))
+            catch_window = 3 if server.legacy_catching else (1 if is_rain else 5)
+            if (
+                channel
+                and "users" in belated
+                and "time" in belated
+                and belated.get("timestamp", 0) + 5 > current_time
+                and message.author.id not in belated["users"]
+            ):
+                belated["users"].append(message.author.id)
+                if (
+                    not server.legacy_catching
+                    and channel.cattype
+                    and user.timeout <= time.time()
+                    and len(belated["late_catchers"]) < 4
+                    and belated.get("timestamp", 0) + catch_window > current_time
+                    and not (server.anti_double_catch and user.last_catch_channel != message.channel.id and user.last_catch + 300 > time.time())
+                ):
+                    do_laugh = False
+                    user[f"cat_{channel.cattype}"] += 1
+                    user.total_catches += 1
+                    user.last_catch = int(time.time())
+                    user.last_catch_channel = message.channel.id
+                    icon = get_emoji(channel.cattype.lower() + "cat")
+                    new_count = user[f"cat_{channel.cattype}"]
+                    delay = abs(current_time - belated["timestamp"])
+                    delay_str = f"+{round(delay, 3) if delay < 1 else round(delay, 2)}s"
+                    belated["late_catchers"].append(
+                        (message.author.id, f"{message.author.name.replace('_', '\\_')} ({delay_str}, {new_count:,} total)"),
+                    )
+                    if len(belated["late_catchers"]) >= 4 and "full_event" in belated:
+                        belated["full_event"].set()
+                    if channel.channel_id in config.cat_cought_rain:
+                        if channel.cattype not in config.cat_cought_rain[channel.channel_id]:
+                            config.cat_cought_rain[channel.channel_id][channel.cattype] = []
+                        config.cat_cought_rain[channel.channel_id][channel.cattype].append(f"<@{user.user_id}>")
+                    await user.save()
+                if user.catnip_active >= time.time() or user.hibernation:
+                    await bounty(message, user, channel.cattype)
+                prism_counts = await _get_pool().fetchrow(
+                    'SELECT count(*) AS total, count(*) FILTER (WHERE user_id = $2) AS mine FROM "prism" WHERE guild_id = $1;',
+                    guild_id,
+                    message.author.id,
+                )
+                total_count = prism_counts["total"]
+                user_count = prism_counts["mine"]
+                prism_boost = 0.06 * math.log(2 * total_count + 1) + 0.05 * math.log(2 * user_count + 1)
+                time_proxy = belated.get("time", 10) + current_time - belated.get("timestamp", 0)
+                await refresh_quests(user)
+                quests = await build_catch_quests(user, channel.cattype, time_proxy, prism_boost > random.random())
+                await multi_progress(message, user, quests, True)
+                vote_time_user = await User.get_or_create(user_id=message.author.id)
+
+                if vote_time_user.tutorial_state == 0:
+                    text = f"👋 Welcome to Cat Bot! Check out the {get_command_mention('tutorial')} to get started (includes a free gift!)"
+                    try:
+                        await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
+                    except Exception:
+                        await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
+                    vote_time_user.tutorial_state = 1
+                    await vote_time_user.save()
+                elif vote_time_user.tutorial_state == 2:
+                    text = f"✅ Run {get_command_mention('tutorial')} to continue"
+                    try:
+                        await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
+                    except Exception:
+                        await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
+                    vote_time_user.tutorial_state = 3
+                    await vote_time_user.save()
+
+        try:
+            if do_laugh and await check_channel_setupped(server, message.channel):
+                await message.add_reaction(get_emoji("pointlaugh"))
+                pointlaugh_ratelimit[message.channel.id] = pointlaugh_ratelimit.get(message.channel.id, 0) + 1
+        except Exception:
+            pass
+    else:
+        pls_remove_me_later_k_thanks = channel.cat
+        temp_catches_storage.add(channel.cat)
+        decided_time = random.uniform(channel.spawn_times_min, channel.spawn_times_max)
+
+        cat_rain_end = False
+        if channel.cat_rains > 0:
+            channel.cat_rains -= 1
+            if channel.cat_rains == 0:
+                cat_rain_end = True
+            else:
+                decided_time = random.uniform(1, 2)
+                channel.rain_should_end = int(time.time() + decided_time)
+
+        belated_entry = {
+            "time": 0,
+            "users": [message.author.id],
+            "timestamp": message.created_at.timestamp(),
+            "cattype": channel.cattype,
+            "is_rain": cat_rain_end or channel.cat_rains > 0,
+            "late_rain": cat_rain_end or channel.cat_rains > 0,
+            "late_catchers": [(message.author.id, None)],
+            "full_event": asyncio.Event(),
+        }
+        config.belated_catchers[message.channel.id] = belated_entry
+
+        if channel.yet_to_spawn < time.time():
+            # if there isnt already a scheduled spawn
+            channel.yet_to_spawn = int(time.time() + decided_time + 10)
+        else:
+            channel.yet_to_spawn = 0
+            decided_time = 0
+        force_rain_summary = {}
+
+        try:
+            current_time = message.created_at.timestamp()
+            channel.lastcatches = int(current_time)
+            cat_temp = channel.cat
+            channel.cat = 0
+            le_emoji = None
+            try:
+                if channel.cattype != "":
+                    catchtime = discord.utils.snowflake_time(cat_temp)
+                    le_emoji = str(channel.cattype)
+                else:
+                    var = await message.channel.fetch_message(cat_temp)
+                    catchtime = var.created_at
+                    catchcontents = var.content
+                    if not catchcontents:
+                        for component in var.components:
+                            if isinstance(component, discord.TextDisplay):
+                                catchcontents = component.content
+                                break
+
+                    partial_type = None
+                    for v in allowedemojis:
+                        if v in catchcontents:
+                            partial_type = v
+                            break
+
+                    if not partial_type:
+                        if "thetrashcellcat" in catchcontents:
+                            partial_type = "trashcat"
+                            le_emoji = "Trash"
+                        elif "babycat" in catchcontents:
+                            partial_type = "gremlincat"
+                            le_emoji = "Gremlin"
+                    else:
+                        for i in cattypes:
+                            if i.lower() in partial_type:
+                                le_emoji = i
+                                break
+                    assert le_emoji is not None
+            except Exception:
+                config.belated_catchers.pop(message.channel.id, None)
+                try:
+                    await message.channel.send(f"oopsie poopsie i cant access the original message but {message.author.mention} *did* catch a cat rn")
+                except Exception:
+                    pass
+                return
+
+            send_target = message.channel
+            precatch_reads = asyncio.gather(
+                _get_pool().fetchval("SELECT sum_blessing_minutes FROM user_sums_mv;"),
+                _get_pool().fetchrow(
+                    'SELECT count(*) AS total, count(*) FILTER (WHERE user_id = $2) AS mine FROM "prism" WHERE guild_id = $1;',
+                    guild_id,
+                    message.author.id,
+                ),
+                User.get_or_create(user_id=message.author.id),
+                Prism.collect("guild_id = $1 AND user_id = $2 ORDER BY random() LIMIT 1", guild_id, message.author.id),
+                Prism.collect("guild_id = $1 ORDER BY random() LIMIT 1", guild_id),
+            )
+            try:
+                # some math to make time look cool
+                then = catchtime.timestamp()
+                time_caught = round(abs(current_time - then), 3)  # cry about it
+                if time_caught >= 1:
+                    time_caught = round(time_caught, 2)
+
+                days, time_left = divmod(time_caught, 86400)
+                hours, time_left = divmod(time_left, 3600)
+                minutes, seconds = divmod(time_left, 60)
+
+                caught_time = ""
+                if days:
+                    caught_time += str(int(days)) + " days "
+                if hours:
+                    caught_time += str(int(hours)) + " hours "
+                if minutes:
+                    caught_time += str(int(minutes)) + " minutes "
+                if seconds:
+                    pre_time = round(seconds, 3)
+                    if pre_time % 1 == 0:
+                        # replace .0 with .00 basically
+                        pre_time = str(int(pre_time)) + ".00"
+                    caught_time += str(pre_time) + " seconds "
+                do_time = True
+                if not caught_time:
+                    caught_time = "0.000 seconds (woah) "
+                if time_caught <= 0:
+                    do_time = False
+            except Exception:
+                # if some of the above explodes just give up
+                do_time = False
+                caught_time = "undefined amounts of time "
+                time_caught = 0
+            belated_entry["time"] = time_caught
+
+            if channel.cat_rains > 0 or cat_rain_end:
+                do_time = False
+
+            suffix_string = ""
+            silly_amount = 1
+
+            # perky!
+            double_chance = 0
+            triple_chance = 0
+            single_chance = 100
+            none_chance = 0
+            double_boost_chance = 0
+            rain_chance = 0
+            purr_all_triple = False
+            purr_all_hit = False
+            packs = []
+            double_boost = False
+            double_first = 0
+            timer_add_chance = 0
+            packs_gained = []
+            bonus_chance = 0.02 * math.log2(CAT_VALUES[channel.cattype] - 0.7)
+            bonus_chance_increase = 0
+
+            if user.perks:
+                if user.catnip_active < time.time():
+                    if user.catnip_active != 1:
+                        user.catnip_active = 1
+                        suffix_string += f"\n{get_emoji('catnip_disabled')} Your catnip expired! Run {get_command_mention('catnip')} to get more."
+                    perks = []
+                else:
+                    perks = user.perks
+                perks_info = catnip_list["perks"]
+
+                if len(perks) > 0:
+                    log_stats("catnip", {"perks": str(len(perks))})
+
+                for perk in perks:
+                    h = perk.split("_")
+                    rarity = int(h[0])
+                    type = int(h[1])
+                    id = perks_info[type - 1]["id"]
+
+                    match id:
+                        case "double":
+                            double_chance += perks_info[0]["values"][rarity]
+                            single_chance -= perks_info[0]["values"][rarity]
+                        case "triple_none":
+                            triple_chance += perks_info[1]["values"][rarity]
+                            none_chance += perks_info[1]["values"][rarity] / 2
+                            single_chance -= perks_info[1]["values"][rarity] * (1.5)
+                        case _ if "pack" in id:
+                            for num, pack in enumerate(data.pack_data):
+                                if pack["name"].lower() in id:
+                                    packs.append((num, perks_info[type - 1]["values"][rarity]))
+                                    break
+                        case "double_boost":
+                            double_boost_chance += perks_info[8]["values"][rarity]
+                        case "triple_ach":
+                            purr_all_triple = True
+                        case "timer_add":
+                            timer_add_chance += perks_info[10]["values"][rarity]
+                        case "rain_boost":
+                            rain_chance += perks_info[12]["values"][rarity]
+                        case "double_first":
+                            double_first += perks_info[13]["values"][rarity]
+                        case "bonus_catcher":
+                            bonus_chance_increase += perks_info[14]["values"][rarity]
+
+                for i in packs:
+                    chance = random.random() * 100
+                    if chance <= i[1]:
+                        pack_name = data.pack_data[i[0]]["name"]
+                        packs_gained.append(pack_name)
+                        user[f"pack_{pack_name.lower()}"] += 1
+                        suffix_string += (
+                            f"\n{get_emoji(pack_name.lower() + 'pack')} You got a {pack_name} pack! "
+                            f"You now have {user[f'pack_{pack_name.lower()}']:,} packs of this type!"
+                        )
+
+                chance = random.random() * 100
+                if chance <= double_boost_chance:
+                    double_boost = True
+
+                chance = random.random() * 100
+                if chance <= timer_add_chance:
+                    user.catnip_active += 300
+                    suffix_string += f"\n⏰ You got +5 minutes on your catnip timer! It will now expire <t:{user.catnip_active}:R>"
+
+                if double_first > user.catnip_total_cats:
+                    user.catnip_total_cats += 1
+                    double_chance = 100 - triple_chance
+                    single_chance = 0
+                    none_chance = 0
+
+                if time_caught > 0 and time_caught == int(time_caught):
+                    user.perfection_count += 1
+                    if purr_all_triple:
+                        purr_all_hit = True
+                        triple_chance = 0
+                        double_chance = 0
+                        single_chance = 0
+                        none_chance = 0
+
+                if "undefined" not in caught_time and time_caught > 0:
+                    raw_digits = "".join(char for char in caught_time[:-1] if char.isdigit())
+                    if len(set(raw_digits)) == 1 and purr_all_triple:
+                        purr_all_hit = True
+                        triple_chance = 0
+                        double_chance = 0
+                        single_chance = 0
+                        none_chance = 0
+
+                if single_chance < 0:
+                    single_chance = 0
+                    double_chance = 100 - triple_chance - none_chance
+                if double_chance < 0:
+                    double_chance = 0
+                    none_chance = 33
+                    triple_chance = 67
+                none_chance = max(none_chance, 0)
+                if bonus_chance_increase > 0:
+                    bonus_chance *= 1 + (bonus_chance_increase * 0.01)
+
+                if random.random() * 100 < rain_chance and server.do_rain and channel.cat_rains == 0:
+                    channel.cat_rains += 10
+                    force_rain_summary = config.cat_cought_rain.get(channel.channel_id, {}).copy()
+                    decided_time = random.uniform(1, 2)
+                    channel.rain_should_end = int(time.time() + decided_time)
+                    channel.yet_to_spawn = 0
+                    suffix_string += f"\n☔{get_emoji('catnip')} Catnip started a short rain! 10 cats will spawn."
+                    config.cat_cought_rain[channel.channel_id] = {}
+                    config.rain_starter[channel.channel_id] = message.author.id
+                    bot.loop.create_task(rain_recovery_loop(channel))
+
+                chance = random.random() * 100
+                if purr_all_hit:
+                    silly_amount *= 4
+                    suffix_string += f"\n{get_emoji('catnip')}{get_emoji('catnip')} catnip worked! your cat was QUADRUPLED by catnip!1!!1!"
+                    user.catnip_activations += 3
+                elif chance <= triple_chance:
+                    silly_amount *= 3
+                    suffix_string += f"\n{get_emoji('catnip')}{get_emoji('catnip')} catnip worked! your cat was TRIPLED by catnip!1!!1!"
+                    user.catnip_activations += 2
+                elif chance <= triple_chance + double_chance:
+                    silly_amount *= 2
+                    suffix_string += f"\n{get_emoji('catnip')} catnip worked! your cat was doubled by catnip!!1!"
+                    user.catnip_activations += 1
+                elif chance <= triple_chance + double_chance + single_chance:
+                    silly_amount *= 1
+                elif chance <= triple_chance + double_chance + single_chance + none_chance:
+                    silly_amount *= 0
+                    suffix_string += "\n🚫 catnip failed! your cat was uncought. tragic."
+
+            blessing_minutes, prism_counts, vote_time_user, user_prisms, total_prisms = await precatch_reads
+            total_count = prism_counts["total"]
+            user_count = prism_counts["mine"]
+
+            # blessings
+            bless_chance = blessing_minutes * 0.0001 * 0.01
+            if bless_chance > random.random():
+                # woo we got blessed thats pretty cool
+                if silly_amount == 0:
+                    silly_amount += 1
+                else:
+                    silly_amount *= 2
+
+                blesser_l = await User.collect("blessings_enabled = true AND rain_minutes_bought > 0 ORDER BY -ln(random()) / rain_minutes_bought LIMIT 1")
+                blesser = blesser_l[0]
+                blesser.cats_blessed += 1
+                if not blesser.username:
+                    blesser.username = (await bot.fetch_user(blesser.user_id)).name
+                bot.loop.create_task(blesser.save())
+
+                log_stats("bless")
+
+                if blesser.blessings_anonymous:
+                    blesser_text = "💫 Anonymous Supporter"
+                else:
+                    blesser_text = f"{blesser.emoji or '💫'} {blesser.username}"
+
+                if silly_amount > 1:
+                    suffix_string += f"\n{blesser_text} blessed your catch and it got doubled!"
+                else:
+                    suffix_string += f"\n{blesser_text} blessed your catch and it got saved!"
+
+            # aura farming
+            if random.random() < CAT_VALUES[channel.cattype] / 100000:
+                type_idx = cattypes.index(channel.cattype)
+                if user.cat_auras[type_idx] != "r":
+                    new_auras = user.cat_auras.copy()
+                    new_auras[type_idx] = "r"
+                    user.cat_auras = new_auras
+                    suffix_aura_emoji = get_emoji(f"{channel.cattype.lower()}cat_r")
+                    suffix_string += f"\n{suffix_aura_emoji} Rainbow aura for {channel.cattype} cat unlocked!!!"
+                    if channel.cat_rains > 0 or cat_rain_end:
+                        auras = config.cat_cought_rain.setdefault(channel.channel_id, {}).setdefault("_auras", {})
+                        auras.setdefault(f"<@{user.user_id}>", []).append(suffix_aura_emoji)
+
+            # calculate prism boost
+            was_raining = cat_rain_end or channel.cat_rains > 0
+            global_boost = 0.06 * math.log(2 * total_count + 1)
+            user_boost = global_boost + 0.05 * math.log(2 * user_count + 1)
+            did_boost = False
+            le_old_emoji = le_emoji
+            if user_boost > random.random():
+                # determine whodunnit
+                if random.uniform(0, user_boost) > global_boost:
+                    # boost from our own prism
+                    prism_which_boosted = user_prisms[0] if user_prisms else total_prisms[0]
+                else:
+                    # boost from any prism
+                    prism_which_boosted = total_prisms[0]
+
+                if prism_which_boosted.user_id == message.author.id:
+                    boost_applied_prism = "Your prism " + prism_which_boosted.name
+                else:
+                    boost_applied_prism = f"<@{prism_which_boosted.user_id}>'s prism " + prism_which_boosted.name
+
+                did_boost = True
+                rainboost = None
+                user.boosted_catches += 1
+                prism_which_boosted.catches_boosted += 1
+                bot.loop.create_task(prism_which_boosted.save())
+                log_stats("boost", {"from": le_emoji})
+                idx_shift = 0
+                try:
+                    overflow = False
+                    le_old_emoji = le_emoji
+                    if double_boost:
+                        idx_shift = cattypes.index(le_emoji) + 2
+                    else:
+                        idx_shift = cattypes.index(le_emoji) + 1
+                    le_emoji = cattypes[idx_shift]
+                except IndexError:
+                    overflow = True
+                    le_emoji = cattypes[-1]
+                    if not channel.forcespawned and server.do_rain:
+                        if idx_shift == len(cattypes) + 1:
+                            rainboost = 600
+                        else:
+                            rainboost = 300
+                        log_stats("boost_to_rain", {"length": str(rainboost)})
+                        channel.cat_rains += int(rainboost / 60) * 22
+                        force_rain_summary = config.cat_cought_rain.get(channel.channel_id, {}).copy()
+                        decided_time = random.uniform(1, 2)
+                        channel.rain_should_end = int(time.time() + decided_time)
+                        channel.yet_to_spawn = 0
+                        if channel.cat_rains > int(rainboost / 60) * 22:
+                            await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
+                            await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
+                            await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
+                        else:
+                            await message.channel.send(f"# ‼️ PRISM BOOST STARTED {rainboost // 60}M RAIN ‼️")
+                            config.cat_cought_rain[channel.channel_id] = {}
+                            config.rain_starter[channel.channel_id] = message.author.id
+                            if not server.legacy_catching and not was_raining:
+                                # wait out the boosted catch's full late-catching window before the first rain cat spawns
+                                decided_time = 6
+                                channel.rain_should_end = int(time.time() + decided_time)
+                                channel.yet_to_spawn = int(time.time() + decided_time + 10)
+                            bot.loop.create_task(rain_recovery_loop(channel))
+
+                boost_icon = get_aura_emoji(le_old_emoji, user.cat_auras)
+                prism_icon = get_emoji("prism")
+                if double_boost:
+                    suffix_string += f"\n{prism_icon}{prism_icon} {boost_applied_prism} boosted this catch twice from a {boost_icon} {le_old_emoji} cat!"
+                elif overflow:
+                    suffix_string += f"\n{prism_icon} {boost_applied_prism} tried to boost this catch, but failed!"
+                else:
+                    suffix_string += f"\n{prism_icon} {boost_applied_prism} boosted this catch from a {boost_icon} {le_old_emoji} cat!"
+
+                if rainboost:
+                    suffix_string += f" A {rainboost // 60}m rain will start!"
+
+            icon = get_aura_emoji(le_emoji, user.cat_auras)
+
+            if channel.channel_id in config.cat_cought_rain:
+                if le_emoji not in config.cat_cought_rain[channel.channel_id]:
+                    config.cat_cought_rain[channel.channel_id][le_emoji] = []
+                for _ in range(silly_amount):
+                    config.cat_cought_rain[channel.channel_id][le_emoji].append(f"<@{user.user_id}>")
+                for i in packs_gained:
+                    if i not in config.cat_cought_rain[channel.channel_id]:
+                        config.cat_cought_rain[channel.channel_id][i] = []
+                    config.cat_cought_rain[channel.channel_id][i].append(f"<@{user.user_id}>")
+
+            if random.randint(0, 7) == 0:
+                # shill rains
+                suffix_string += f"\n☔ get tons of cats and have fun: {get_command_mention('rain')}"
+            if random.randint(1, 20) == 1:
+                # diplay a hint/fun fact
+                suffix_string += "\n💡 " + random.choice(data.hints)
+
+            # sparkles
+            sparkle_roll = random.random()
+            sparkle_fired = False
+            for sparkle in data.sparkle_messages:
+                if sparkle_roll < sparkle["odds"]:
+                    suffix_string += f"\n{get_emoji(sparkle['emoji'])} This message appears on {sparkle['percent']} of catches{sparkle['punct']}"
+                    sparkle_fired = True
+                    break
+
+            if channel.cought:
+                # custom spawn message
+                coughstring = channel.cought
+            elif le_emoji in data.custom_cough_strings:
+                # custom type message
+                coughstring = data.custom_cough_strings[le_emoji]
+            else:
+                # default
+                coughstring = "{username} cought {emoji} {type} cat!!!!1!\nYou now have {count} {cats} of dat type!!!\nthis fella was cought in {time}!!!!"
+
+            button = None
+
+            async def dark_market_cutscene(interaction: discord.Interaction) -> None:
+                nonlocal message
+                if interaction.user != message.author:
+                    await interaction.response.send_message(
+                        "the shadow you saw runs away. perhaps you need to be the one to catch the cat.",
+                        ephemeral=True,
+                    )
+                    return
+                if user.dark_market_active:
+                    await interaction.response.send_message("the shadowy figure is nowhere to be found.", ephemeral=True)
+                    return
+                user.dark_market_active = True
+                await user.save()
+                await interaction.response.send_message("is someone watching after you?", ephemeral=True)
+
+                for phrase in data.dark_market_followups:
+                    await asyncio.sleep(5)
+                    await interaction.followup.send(phrase, ephemeral=True)
+
+                await achemb(interaction, "dark_market", "followup")
+
+            if random.randint(0, 10) == 0 and user.total_catches > 50 and not user.dark_market_active:
+                button = Button(label="You see a shadow...", style=ButtonStyle.red)
+                button.callback = dark_market_cutscene
+            elif config.WEBHOOK_VERIFY and vote_time_user.vote_time_topgg + 43200 < time.time():
+                button = Button(
+                    emoji=get_emoji("topgg"),
+                    label=random.choice(data.vote_button_texts),
+                    url="https://top.gg/bot/966695034340663367/vote",
+                )
+            elif random.randint(0, 20) == 0:
+                button = Button(label="Join our Discord!", url="https://discord.gg/staring")
+            elif random.randint(0, 500) == 0:
+                button = Button(label="John Discord 🤠", url="https://discord.gg/staring")
+            elif random.randint(0, 50000) == 0:
+                button = Button(
+                    label="DAVE DISCORD 😀💀⚠️🥺",
+                    url="https://discord.gg/staring",
+                )
+            elif random.randint(0, 5000000) == 0:
+                button = Button(
+                    label="JOHN AND DAVE HAD A SON 💀🤠😀⚠️🥺",
+                    url="https://discord.gg/staring",
+                )
+
+            if vote_time_user.tutorial_state < 10 and vote_time_user.tutorial_state not in [0, 2]:
+                suffix_string += f"\n👋 Check out the {get_command_mention('tutorial')} (includes a free gift!)"
+
+            user[f"cat_{le_emoji}"] += silly_amount
+            new_count = user[f"cat_{le_emoji}"]
+
+            async def delete_cat() -> None:
+                try:
+                    cat_spawn = send_target.get_partial_message(cat_temp)
+                    await cat_spawn.delete()
+                except Exception:
+                    pass
+
+            is_rain_catch = cat_rain_end or channel.cat_rains > 0
+            belated_entry["is_rain"] = is_rain_catch
+            # a catch boosted into starting a rain still gets the full late-catching window
+            belated_is_rain = is_rain_catch and was_raining
+            belated_entry["late_rain"] = belated_is_rain
+
+            async def send_confirm() -> discord.Message | None:
+                nonlocal suffix_string
+                try:
+                    assert le_emoji is not None
+
+                    suffix_string = suffix_string.rstrip().replace("\n", "\n-# ")
+
+                    catch_text = (
+                        coughstring.replace("{username}", message.author.name.replace("_", "\\_"))
+                        .replace("{emoji}", str(icon))
+                        .replace("{type}", le_emoji)
+                        .replace("{count}", f"{new_count:,}")
+                        .replace("{cats}", plural("cat", new_count))
+                        .replace("{time}", caught_time[:-1])
+                        + suffix_string
+                    )
+
+                    if is_rain_catch:
+                        cat_spawn = send_target.get_partial_message(cat_temp)
+                        view = LayoutView(timeout=1 if not button or button.url else VIEW_TIMEOUT)
+                        view.add_item(TextDisplay(catch_text))
+                        if button:
+                            view.add_item(ActionRow(button))
+                        try:
+                            _ = await asyncio.wait_for(temp_message_queue[cat_temp].get(), timeout=0.5)
+                        except TimeoutError:
+                            pass
+                        result = await cat_spawn.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
+                        return result
+
+                    if button:
+                        view = View(timeout=1 if button.url else VIEW_TIMEOUT)
+                        view.add_item(button)
+                        result = await send_target.send(catch_text, view=view)
+                    else:
+                        result = await send_target.send(catch_text)
+                    return result
+
+                except Exception:
+                    pass
+
+            user.total_catches += 1
+            user.last_catch = int(time.time())
+            user.last_catch_channel = message.channel.id
+            if do_time:
+                user.total_catch_time += int(time_caught)
+
+            # handle fastest and slowest catches
+            if do_time and time_caught < user.time:
+                user.time = time_caught
+            if do_time and time_caught > user.timeslow:
+                user.timeslow = time_caught
+
+            if channel.cat_rains > 0:
+                user.rain_participations += 1
+
+            await user.save()
+
+            if server.legacy_catching:
+                await asyncio.gather(delete_cat(), send_confirm())
+            else:
+                result = await send_confirm()
+                bot.loop.create_task(
+                    belated_window_task(
+                        send_target.get_partial_message(cat_temp),
+                        1 if belated_is_rain else 5,
+                        bonus_chance,
+                        result,
+                        is_rain=is_rain_catch,
+                        entry=belated_entry,
+                    )
+                )
+
+            log_stats("precatch", {"amount": "1", "cattype": channel.cattype})
+            log_stats("postcatch", {"amount": str(silly_amount), "cattype": le_emoji})
+
+            if sparkle_fired and not user.lucky:
+                await achemb(message, "lucky", "send")
+            if message.content == "CAT" and not user.loud_cat:
+                await achemb(message, "loud_cat", "send")
+            if bot.user in message.mentions and message.reference and message.reference.message_id == cat_temp and not user.ping_reply:
+                await achemb(message, "ping_reply", "send")
+            if channel.cat_rains > 0 and not user.cat_rain:
+                await achemb(message, "cat_rain", "send")
+
+            if not user.first:
+                await achemb(message, "first", "send")
+
+            if user.time <= 5 and not user.fast_catcher:
+                await achemb(message, "fast_catcher", "send")
+
+            if user.timeslow >= 3600 and not user.slow_catcher:
+                await achemb(message, "slow_catcher", "send")
+
+            if time_caught in [3.14, 31.41, 31.42, 194.15, 194.16, 1901.59, 11655.92, 11655.93] and not user.pie:
+                await achemb(message, "pie", "send")
+
+            if time_caught > 0 and time_caught == int(time_caught) and not user.perfection:
+                await achemb(message, "perfection", "send")
+
+            if did_boost and not user.boosted:
+                await achemb(message, "boosted", "send")
+
+            if "undefined" not in caught_time and time_caught > 0 and not user.all_the_same:
+                raw_digits = "".join(char for char in caught_time[:-1] if char.isdigit())
+                if len(set(raw_digits)) == 1:
+                    await achemb(message, "all_the_same", "send")
+
+            if suffix_string.count("\n") >= 4 and not user.certified_yapper:
+                await achemb(message, "certified_yapper", "send")
+
+            # handle battlepass
+            await refresh_quests(user)
+            quests = await build_catch_quests(user, channel.cattype, time_caught, did_boost)
+
+            # handle catnip bounties
+            await bounty(message, user, channel.cattype)
+
+            # handle quests
+            await multi_progress(message, user, quests, False)
+
+            if vote_time_user.tutorial_state == 0:
+                text = f"👋 Welcome to Cat Bot! Check out the {get_command_mention('tutorial')} to get started (includes a free gift!)"
+                try:
+                    await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
+                except Exception:
+                    await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
+                vote_time_user.tutorial_state = 1
+                await vote_time_user.save()
+            elif vote_time_user.tutorial_state == 2:
+                text = f"✅ Run {get_command_mention('tutorial')} to continue"
+                try:
+                    await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
+                except Exception:
+                    await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
+                vote_time_user.tutorial_state = 3
+                await vote_time_user.save()
+        finally:
+            if cat_rain_end:
+                await channel.save()
+                bot.loop.create_task(rain_end(message, channel, force_rain_summary))
+            if decided_time:
+                # shift decided_time to reduce load
+                if decided_time > 10:
+                    # ignore cat rains
+                    start_time = channel.yet_to_spawn
+                    shifts = [0] + [x for n in range(1, 11) for x in (n, -n)]
+                    for shift in shifts:
+                        c = await Channel.count("yet_to_spawn = $1", start_time + shift)
+                        if c < 5:
+                            channel.yet_to_spawn = start_time + shift
+                            decided_time += shift
+                            break
+
+                await channel.save()
+
+                if random.randint(1, 20) == 7:
+                    bot.loop.create_task(refresh_auras(message, channel.cattype))
+
+                await asyncio.sleep(decided_time)
+                temp_catches_storage.discard(pls_remove_me_later_k_thanks)
+                await spawn_cat(message.channel.id)
+            else:
+                await channel.save()
+                temp_catches_storage.discard(pls_remove_me_later_k_thanks)
+
+
 # this is all the code which is ran on every message sent
 # a lot of it is for easter eggs or achievements
 async def on_message(message: discord.Message) -> None:
@@ -2420,6 +3205,22 @@ Enjoy your goods!"""
 
     react_count = 0
 
+    async def ensure_server() -> Server:
+        nonlocal server
+        if not server:
+            server = await Server.get_or_create(server_id=guild_id)
+        return server
+
+    async def react(emoji_name: str) -> None:
+        nonlocal react_count
+        assert isinstance(message.channel, GuildMessageable)
+        srv = await ensure_server()
+        if await check_channel_setupped(srv, message.channel):
+            await message.add_reaction(get_emoji(emoji_name))
+        react_count += 1
+        reactions_ratelimit[guild_id] = reactions_ratelimit.get(guild_id, 0) + 1
+        log_stats("reaction", {"reaction": emoji_name})
+
     # :staring_cat: reaction on some system messages
     if reactions_ratelimit.get(guild_id, 0) < 30 and message.type in [
         discord.MessageType.channel_follow_add,
@@ -2432,12 +3233,7 @@ Enjoy your goods!"""
         discord.MessageType.guild_incident_report_false_alarm,
         discord.MessageType.purchase_notification,
     ]:
-        server = await Server.get_or_create(server_id=guild_id)
-        if await check_channel_setupped(server, message.channel):
-            await message.add_reaction(get_emoji("staring_cat"))
-        react_count += 1
-        reactions_ratelimit[guild_id] = reactions_ratelimit.get(guild_id, 0) + 1
-        log_stats("reaction", {"reaction": "staring_cat"})
+        await react("staring_cat")
         return
     elif message.type not in [discord.MessageType.default, discord.MessageType.reply]:
         return
@@ -2456,12 +3252,7 @@ Enjoy your goods!"""
         if (vow_perc >= 0.82) or total_illegal >= 2:
             try:
                 if reactions_ratelimit.get(guild_id, 0) < 30:
-                    server = await Server.get_or_create(server_id=guild_id)
-                    if await check_channel_setupped(server, message.channel):
-                        await message.add_reaction(get_emoji("staring_cat"))
-                    react_count += 1
-                    reactions_ratelimit[guild_id] = reactions_ratelimit.get(guild_id, 0) + 1
-                    log_stats("reaction", {"reaction": "staring_cat"})
+                    await react("staring_cat")
             except Exception:
                 pass
 
@@ -2481,13 +3272,7 @@ Enjoy your goods!"""
     for reaction_prompt, reaction_name in data.reactions.items():
         if reaction_prompt in text.lower() and reactions_ratelimit.get(guild_id, 0) < 30:
             try:
-                if not server:
-                    server = await Server.get_or_create(server_id=guild_id)
-                if await check_channel_setupped(server, message.channel):
-                    await message.add_reaction(get_emoji(reaction_name))
-                react_count += 1
-                reactions_ratelimit[guild_id] = reactions_ratelimit.get(guild_id, 0) + 1
-                log_stats("reaction", {"reaction": reaction_name})
+                await react(reaction_name)
             except Exception:
                 pass
 
@@ -2497,8 +3282,7 @@ Enjoy your goods!"""
     }
     for response_prompt, response_reply in responses.items():
         if response_prompt in text.lower():
-            if not server:
-                server = await Server.get_or_create(server_id=guild_id)
+            server = await ensure_server()
             if server.do_responses and await check_channel_setupped(server, message.channel):
                 try:
                     await message.reply(response_reply)
@@ -2508,13 +3292,7 @@ Enjoy your goods!"""
 
     try:
         if message.author in message.mentions and message.type != discord.MessageType.poll_result and reactions_ratelimit.get(guild_id, 0) < 30:
-            if not server:
-                server = await Server.get_or_create(server_id=guild_id)
-            if await check_channel_setupped(server, message.channel):
-                await message.add_reaction(get_emoji("staring_cat"))
-            react_count += 1
-            reactions_ratelimit[guild_id] = reactions_ratelimit.get(guild_id, 0) + 1
-            log_stats("reaction", {"reaction": "staring_cat"})
+            await react("staring_cat")
     except Exception:
         pass
 
@@ -2525,8 +3303,7 @@ Enjoy your goods!"""
         await achemb(message, "worship", "reply")
 
     if text.lower() in ["testing testing 1 2 3", "cat!ach"]:
-        if not server:
-            server = await Server.get_or_create(server_id=guild_id)
+        server = await ensure_server()
         if server.do_responses and await check_channel_setupped(server, message.channel):
             try:
                 await message.reply("test success")
@@ -2540,8 +3317,7 @@ Enjoy your goods!"""
         user = await Profile.get_or_create(guild_id=guild_id, user_id=message.author.id)
         user.cat_Fine -= 1
         await user.save()
-        if not server:
-            server = await Server.get_or_create(server_id=guild_id)
+        server = await ensure_server()
         if server.do_responses and await check_channel_setupped(server, message.channel):
             try:
                 personname = message.author.name.replace("_", "\\_")
@@ -2552,8 +3328,7 @@ Enjoy your goods!"""
         await achemb(message, "pleasedonotthecat", "reply")
 
     if text.lower() == "please do the cat":
-        if not server:
-            server = await Server.get_or_create(server_id=guild_id)
+        server = await ensure_server()
         if server.do_responses and await check_channel_setupped(server, message.channel):
             thing = discord.File("assets/images/socialcredit.png")
             try:
@@ -2563,32 +3338,20 @@ Enjoy your goods!"""
             log_stats("response", {"type": "please do the cat"})
         await achemb(message, "pleasedothecat", "reply")
 
-    if text.lower() == "car" and not await is_rain_active(message.channel.id):
-        if not server:
-            server = await Server.get_or_create(server_id=guild_id)
+    if text.lower() in ("car", "cart") and not await is_rain_active(message.channel.id):
+        vehicle = text.lower()
+        server = await ensure_server()
         if server.do_responses and await check_channel_setupped(server, message.channel):
             view = LayoutView(timeout=1)
-            file = f"{config.GIT_REPO_LINK}/assets/images/car.png"
-            view.add_item(Container("## car!", discord.ui.MediaGallery(discord.MediaGalleryItem(file))))
+            file = f"{config.GIT_REPO_LINK}/assets/images/{vehicle}.png"
+            view.add_item(Container(f"## {vehicle}!", discord.ui.MediaGallery(discord.MediaGalleryItem(file))))
             try:
                 await message.reply(view=view)
             except Exception:
                 pass
-            log_stats("response", {"type": "car"})
-        await achemb(message, "car", "reply")
-
-    if text.lower() == "cart" and not await is_rain_active(message.channel.id):
-        if not server:
-            server = await Server.get_or_create(server_id=guild_id)
-        if server.do_responses and await check_channel_setupped(server, message.channel):
-            view = LayoutView(timeout=1)
-            file = f"{config.GIT_REPO_LINK}/assets/images/cart.png"
-            view.add_item(Container("## cart!", discord.ui.MediaGallery(discord.MediaGalleryItem(file))))
-            try:
-                await message.reply(view=view)
-            except Exception:
-                pass
-            log_stats("response", {"type": "cart"})
+            log_stats("response", {"type": vehicle})
+        if vehicle == "car":
+            await achemb(message, "car", "reply")
 
     try:
         if (
@@ -2602,786 +3365,7 @@ Enjoy your goods!"""
 
     # this is run whether someone says "cat" (very complex)
     if text.lower() == "cat":
-        user, channel, server = await asyncio.gather(
-            Profile.get_or_create(guild_id=guild_id, user_id=message.author.id),
-            Channel.get_or_none(channel_id=message.channel.id),
-            Server.get_or_create(server_id=guild_id),
-        )
-        if not server.name_style_set:
-            try:
-                # set the bot display name style
-                await bot.http.request(
-                    discord.http.Route("PATCH", f"/guilds/{guild_id}/members/@me"),
-                    json={"display_name_font_id": 3, "display_name_effect_id": 5, "display_name_colors": [16738816]},
-                )
-                server.name_style_set = True
-                await server.save()
-            except Exception:
-                pass
-        if not channel or not channel.cattype:
-            return
-        if (
-            not channel
-            or not channel.cat
-            or channel.cat in temp_catches_storage
-            or user.timeout > time.time()
-            or (server.anti_double_catch and user.last_catch_channel != message.channel.id and user.last_catch + 300 > time.time())
-        ):
-            # laugh at this user
-            do_laugh = channel and channel.cat_rains == 0 and pointlaugh_ratelimit.get(message.channel.id, 0) < 10
-
-            # belated catching
-            if message.channel.id in config.belated_catchers:
-                current_time = message.created_at.timestamp()
-                belated = config.belated_catchers[message.channel.id]
-                is_rain = belated.get("late_rain", belated.get("is_rain", False))
-                catch_window = 3 if server.legacy_catching else (1 if is_rain else 5)
-                if (
-                    channel
-                    and "users" in belated
-                    and "time" in belated
-                    and belated.get("timestamp", 0) + 5 > current_time
-                    and message.author.id not in belated["users"]
-                ):
-                    belated["users"].append(message.author.id)
-                    if (
-                        not server.legacy_catching
-                        and channel.cattype
-                        and user.timeout <= time.time()
-                        and len(belated["late_catchers"]) < 4
-                        and belated.get("timestamp", 0) + catch_window > current_time
-                        and not (server.anti_double_catch and user.last_catch_channel != message.channel.id and user.last_catch + 300 > time.time())
-                    ):
-                        do_laugh = False
-                        user[f"cat_{channel.cattype}"] += 1
-                        user.total_catches += 1
-                        user.last_catch = int(time.time())
-                        user.last_catch_channel = message.channel.id
-                        icon = get_emoji(channel.cattype.lower() + "cat")
-                        new_count = user[f"cat_{channel.cattype}"]
-                        delay = abs(current_time - belated["timestamp"])
-                        delay_str = f"+{round(delay, 3) if delay < 1 else round(delay, 2)}s"
-                        belated["late_catchers"].append(
-                            (message.author.id, f"{message.author.name.replace('_', '\\_')} ({delay_str}, {new_count:,} total)"),
-                        )
-                        if len(belated["late_catchers"]) >= 4 and "full_event" in belated:
-                            belated["full_event"].set()
-                        if channel.channel_id in config.cat_cought_rain:
-                            if channel.cattype not in config.cat_cought_rain[channel.channel_id]:
-                                config.cat_cought_rain[channel.channel_id][channel.cattype] = []
-                            config.cat_cought_rain[channel.channel_id][channel.cattype].append(f"<@{user.user_id}>")
-                        await user.save()
-                    if user.catnip_active >= time.time() or user.hibernation:
-                        await bounty(message, user, channel.cattype)
-                    prism_counts = await _get_pool().fetchrow(
-                        'SELECT count(*) AS total, count(*) FILTER (WHERE user_id = $2) AS mine FROM "prism" WHERE guild_id = $1;',
-                        guild_id,
-                        message.author.id,
-                    )
-                    total_count = prism_counts["total"]
-                    user_count = prism_counts["mine"]
-                    prism_boost = 0.06 * math.log(2 * total_count + 1) + 0.05 * math.log(2 * user_count + 1)
-                    time_proxy = belated.get("time", 10) + current_time - belated.get("timestamp", 0)
-                    await refresh_quests(user)
-                    quests = await build_catch_quests(user, channel.cattype, time_proxy, prism_boost > random.random())
-                    await multi_progress(message, user, quests, True)
-                    vote_time_user = await User.get_or_create(user_id=message.author.id)
-
-                    if vote_time_user.tutorial_state == 0:
-                        text = f"👋 Welcome to Cat Bot! Check out the {get_command_mention('tutorial')} to get started (includes a free gift!)"
-                        try:
-                            await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
-                        except Exception:
-                            await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
-                        vote_time_user.tutorial_state = 1
-                        await vote_time_user.save()
-                    elif vote_time_user.tutorial_state == 2:
-                        text = f"✅ Run {get_command_mention('tutorial')} to continue"
-                        try:
-                            await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
-                        except Exception:
-                            await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
-                        vote_time_user.tutorial_state = 3
-                        await vote_time_user.save()
-
-            try:
-                if do_laugh and await check_channel_setupped(server, message.channel):
-                    await message.add_reaction(get_emoji("pointlaugh"))
-                    pointlaugh_ratelimit[message.channel.id] = pointlaugh_ratelimit.get(message.channel.id, 0) + 1
-            except Exception:
-                pass
-        else:
-            pls_remove_me_later_k_thanks = channel.cat
-            temp_catches_storage.add(channel.cat)
-            decided_time = random.uniform(channel.spawn_times_min, channel.spawn_times_max)
-
-            cat_rain_end = False
-            if channel.cat_rains > 0:
-                channel.cat_rains -= 1
-                if channel.cat_rains == 0:
-                    cat_rain_end = True
-                else:
-                    decided_time = random.uniform(1, 2)
-                    channel.rain_should_end = int(time.time() + decided_time)
-
-            belated_entry = {
-                "time": 0,
-                "users": [message.author.id],
-                "timestamp": message.created_at.timestamp(),
-                "cattype": channel.cattype,
-                "is_rain": cat_rain_end or channel.cat_rains > 0,
-                "late_rain": cat_rain_end or channel.cat_rains > 0,
-                "late_catchers": [(message.author.id, None)],
-                "full_event": asyncio.Event(),
-            }
-            config.belated_catchers[message.channel.id] = belated_entry
-
-            if channel.yet_to_spawn < time.time():
-                # if there isnt already a scheduled spawn
-                channel.yet_to_spawn = int(time.time() + decided_time + 10)
-            else:
-                channel.yet_to_spawn = 0
-                decided_time = 0
-            force_rain_summary = {}
-
-            try:
-                current_time = message.created_at.timestamp()
-                channel.lastcatches = int(current_time)
-                cat_temp = channel.cat
-                channel.cat = 0
-                le_emoji = None
-                try:
-                    if channel.cattype != "":
-                        catchtime = discord.utils.snowflake_time(cat_temp)
-                        le_emoji = str(channel.cattype)
-                    else:
-                        var = await message.channel.fetch_message(cat_temp)
-                        catchtime = var.created_at
-                        catchcontents = var.content
-                        if not catchcontents:
-                            for component in var.components:
-                                if isinstance(component, discord.TextDisplay):
-                                    catchcontents = component.content
-                                    break
-
-                        partial_type = None
-                        for v in allowedemojis:
-                            if v in catchcontents:
-                                partial_type = v
-                                break
-
-                        if not partial_type:
-                            if "thetrashcellcat" in catchcontents:
-                                partial_type = "trashcat"
-                                le_emoji = "Trash"
-                            elif "babycat" in catchcontents:
-                                partial_type = "gremlincat"
-                                le_emoji = "Gremlin"
-                        else:
-                            for i in cattypes:
-                                if i.lower() in partial_type:
-                                    le_emoji = i
-                                    break
-                        assert le_emoji is not None
-                except Exception:
-                    config.belated_catchers.pop(message.channel.id, None)
-                    try:
-                        await message.channel.send(f"oopsie poopsie i cant access the original message but {message.author.mention} *did* catch a cat rn")
-                    except Exception:
-                        pass
-                    return
-
-                send_target = message.channel
-                precatch_reads = asyncio.gather(
-                    _get_pool().fetchval("SELECT sum_blessing_minutes FROM user_sums_mv;"),
-                    _get_pool().fetchrow(
-                        'SELECT count(*) AS total, count(*) FILTER (WHERE user_id = $2) AS mine FROM "prism" WHERE guild_id = $1;',
-                        guild_id,
-                        message.author.id,
-                    ),
-                    User.get_or_create(user_id=message.author.id),
-                    Prism.collect("guild_id = $1 AND user_id = $2 ORDER BY random() LIMIT 1", guild_id, message.author.id),
-                    Prism.collect("guild_id = $1 ORDER BY random() LIMIT 1", guild_id),
-                )
-                try:
-                    # some math to make time look cool
-                    then = catchtime.timestamp()
-                    time_caught = round(abs(current_time - then), 3)  # cry about it
-                    if time_caught >= 1:
-                        time_caught = round(time_caught, 2)
-
-                    days, time_left = divmod(time_caught, 86400)
-                    hours, time_left = divmod(time_left, 3600)
-                    minutes, seconds = divmod(time_left, 60)
-
-                    caught_time = ""
-                    if days:
-                        caught_time += str(int(days)) + " days "
-                    if hours:
-                        caught_time += str(int(hours)) + " hours "
-                    if minutes:
-                        caught_time += str(int(minutes)) + " minutes "
-                    if seconds:
-                        pre_time = round(seconds, 3)
-                        if pre_time % 1 == 0:
-                            # replace .0 with .00 basically
-                            pre_time = str(int(pre_time)) + ".00"
-                        caught_time += str(pre_time) + " seconds "
-                    do_time = True
-                    if not caught_time:
-                        caught_time = "0.000 seconds (woah) "
-                    if time_caught <= 0:
-                        do_time = False
-                except Exception:
-                    # if some of the above explodes just give up
-                    do_time = False
-                    caught_time = "undefined amounts of time "
-                    time_caught = 0
-                belated_entry["time"] = time_caught
-
-                if channel.cat_rains > 0 or cat_rain_end:
-                    do_time = False
-
-                suffix_string = ""
-                silly_amount = 1
-
-                # perky!
-                double_chance = 0
-                triple_chance = 0
-                single_chance = 100
-                none_chance = 0
-                double_boost_chance = 0
-                rain_chance = 0
-                purr_all_triple = False
-                purr_all_hit = False
-                packs = []
-                double_boost = False
-                double_first = 0
-                timer_add_chance = 0
-                packs_gained = []
-                bonus_chance = 0.02 * math.log2(CAT_VALUES[channel.cattype] - 0.7)
-                bonus_chance_increase = 0
-
-                if user.perks:
-                    if user.catnip_active < time.time():
-                        if user.catnip_active != 1:
-                            user.catnip_active = 1
-                            suffix_string += f"\n{get_emoji('catnip_disabled')} Your catnip expired! Run {get_command_mention('catnip')} to get more."
-                        perks = []
-                    else:
-                        perks = user.perks
-                    perks_info = catnip_list["perks"]
-
-                    if len(perks) > 0:
-                        log_stats("catnip", {"perks": str(len(perks))})
-
-                    for perk in perks:
-                        h = perk.split("_")
-                        rarity = int(h[0])
-                        type = int(h[1])
-                        id = perks_info[type - 1]["id"]
-
-                        match id:
-                            case "double":
-                                double_chance += perks_info[0]["values"][rarity]
-                                single_chance -= perks_info[0]["values"][rarity]
-                            case "triple_none":
-                                triple_chance += perks_info[1]["values"][rarity]
-                                none_chance += perks_info[1]["values"][rarity] / 2
-                                single_chance -= perks_info[1]["values"][rarity] * (1.5)
-                            case _ if "pack" in id:
-                                for num, pack in enumerate(data.pack_data):
-                                    if pack["name"].lower() in id:
-                                        packs.append((num, perks_info[type - 1]["values"][rarity]))
-                                        break
-                            case "double_boost":
-                                double_boost_chance += perks_info[8]["values"][rarity]
-                            case "triple_ach":
-                                purr_all_triple = True
-                            case "timer_add":
-                                timer_add_chance += perks_info[10]["values"][rarity]
-                            case "rain_boost":
-                                rain_chance += perks_info[12]["values"][rarity]
-                            case "double_first":
-                                double_first += perks_info[13]["values"][rarity]
-                            case "bonus_catcher":
-                                bonus_chance_increase += perks_info[14]["values"][rarity]
-
-                    for i in packs:
-                        chance = random.random() * 100
-                        if chance <= i[1]:
-                            pack_name = data.pack_data[i[0]]["name"]
-                            packs_gained.append(pack_name)
-                            user[f"pack_{pack_name.lower()}"] += 1
-                            suffix_string += (
-                                f"\n{get_emoji(pack_name.lower() + 'pack')} You got a {pack_name} pack! "
-                                f"You now have {user[f'pack_{pack_name.lower()}']:,} packs of this type!"
-                            )
-
-                    chance = random.random() * 100
-                    if chance <= double_boost_chance:
-                        double_boost = True
-
-                    chance = random.random() * 100
-                    if chance <= timer_add_chance:
-                        user.catnip_active += 300
-                        suffix_string += f"\n⏰ You got +5 minutes on your catnip timer! It will now expire <t:{user.catnip_active}:R>"
-
-                    if double_first > user.catnip_total_cats:
-                        user.catnip_total_cats += 1
-                        double_chance = 100 - triple_chance
-                        single_chance = 0
-                        none_chance = 0
-
-                    if time_caught > 0 and time_caught == int(time_caught):
-                        user.perfection_count += 1
-                        if purr_all_triple:
-                            purr_all_hit = True
-                            triple_chance = 0
-                            double_chance = 0
-                            single_chance = 0
-                            none_chance = 0
-
-                    if "undefined" not in caught_time and time_caught > 0:
-                        raw_digits = "".join(char for char in caught_time[:-1] if char.isdigit())
-                        if len(set(raw_digits)) == 1 and purr_all_triple:
-                            purr_all_hit = True
-                            triple_chance = 0
-                            double_chance = 0
-                            single_chance = 0
-                            none_chance = 0
-
-                    if single_chance < 0:
-                        single_chance = 0
-                        double_chance = 100 - triple_chance - none_chance
-                    if double_chance < 0:
-                        double_chance = 0
-                        none_chance = 33
-                        triple_chance = 67
-                    none_chance = max(none_chance, 0)
-                    if bonus_chance_increase > 0:
-                        bonus_chance *= 1 + (bonus_chance_increase * 0.01)
-
-                    if random.random() * 100 < rain_chance and server.do_rain and channel.cat_rains == 0:
-                        channel.cat_rains += 10
-                        force_rain_summary = config.cat_cought_rain.get(channel.channel_id, {}).copy()
-                        decided_time = random.uniform(1, 2)
-                        channel.rain_should_end = int(time.time() + decided_time)
-                        channel.yet_to_spawn = 0
-                        suffix_string += f"\n☔{get_emoji('catnip')} Catnip started a short rain! 10 cats will spawn."
-                        config.cat_cought_rain[channel.channel_id] = {}
-                        config.rain_starter[channel.channel_id] = message.author.id
-                        bot.loop.create_task(rain_recovery_loop(channel))
-
-                    chance = random.random() * 100
-                    if purr_all_hit:
-                        silly_amount *= 4
-                        suffix_string += f"\n{get_emoji('catnip')}{get_emoji('catnip')} catnip worked! your cat was QUADRUPLED by catnip!1!!1!"
-                        user.catnip_activations += 3
-                    elif chance <= triple_chance:
-                        silly_amount *= 3
-                        suffix_string += f"\n{get_emoji('catnip')}{get_emoji('catnip')} catnip worked! your cat was TRIPLED by catnip!1!!1!"
-                        user.catnip_activations += 2
-                    elif chance <= triple_chance + double_chance:
-                        silly_amount *= 2
-                        suffix_string += f"\n{get_emoji('catnip')} catnip worked! your cat was doubled by catnip!!1!"
-                        user.catnip_activations += 1
-                    elif chance <= triple_chance + double_chance + single_chance:
-                        silly_amount *= 1
-                    elif chance <= triple_chance + double_chance + single_chance + none_chance:
-                        silly_amount *= 0
-                        suffix_string += "\n🚫 catnip failed! your cat was uncought. tragic."
-
-                blessing_minutes, prism_counts, vote_time_user, user_prisms, total_prisms = await precatch_reads
-                total_count = prism_counts["total"]
-                user_count = prism_counts["mine"]
-
-                # blessings
-                bless_chance = blessing_minutes * 0.0001 * 0.01
-                if bless_chance > random.random():
-                    # woo we got blessed thats pretty cool
-                    if silly_amount == 0:
-                        silly_amount += 1
-                    else:
-                        silly_amount *= 2
-
-                    blesser_l = await User.collect("blessings_enabled = true AND rain_minutes_bought > 0 ORDER BY -ln(random()) / rain_minutes_bought LIMIT 1")
-                    blesser = blesser_l[0]
-                    blesser.cats_blessed += 1
-                    if not blesser.username:
-                        blesser.username = (await bot.fetch_user(blesser.user_id)).name
-                    bot.loop.create_task(blesser.save())
-
-                    log_stats("bless")
-
-                    if blesser.blessings_anonymous:
-                        blesser_text = "💫 Anonymous Supporter"
-                    else:
-                        blesser_text = f"{blesser.emoji or '💫'} {blesser.username}"
-
-                    if silly_amount > 1:
-                        suffix_string += f"\n{blesser_text} blessed your catch and it got doubled!"
-                    else:
-                        suffix_string += f"\n{blesser_text} blessed your catch and it got saved!"
-
-                # aura farming
-                if random.random() < CAT_VALUES[channel.cattype] / 100000:
-                    type_idx = cattypes.index(channel.cattype)
-                    if user.cat_auras[type_idx] != "r":
-                        new_auras = user.cat_auras.copy()
-                        new_auras[type_idx] = "r"
-                        user.cat_auras = new_auras
-                        suffix_aura_emoji = get_emoji(f"{channel.cattype.lower()}cat_r")
-                        suffix_string += f"\n{suffix_aura_emoji} Rainbow aura for {channel.cattype} cat unlocked!!!"
-                        if channel.cat_rains > 0 or cat_rain_end:
-                            auras = config.cat_cought_rain.setdefault(channel.channel_id, {}).setdefault("_auras", {})
-                            auras.setdefault(f"<@{user.user_id}>", []).append(suffix_aura_emoji)
-
-                # calculate prism boost
-                was_raining = cat_rain_end or channel.cat_rains > 0
-                global_boost = 0.06 * math.log(2 * total_count + 1)
-                user_boost = global_boost + 0.05 * math.log(2 * user_count + 1)
-                did_boost = False
-                le_old_emoji = le_emoji
-                if user_boost > random.random():
-                    # determine whodunnit
-                    if random.uniform(0, user_boost) > global_boost:
-                        # boost from our own prism
-                        prism_which_boosted = user_prisms[0] if user_prisms else total_prisms[0]
-                    else:
-                        # boost from any prism
-                        prism_which_boosted = total_prisms[0]
-
-                    if prism_which_boosted.user_id == message.author.id:
-                        boost_applied_prism = "Your prism " + prism_which_boosted.name
-                    else:
-                        boost_applied_prism = f"<@{prism_which_boosted.user_id}>'s prism " + prism_which_boosted.name
-
-                    did_boost = True
-                    rainboost = None
-                    user.boosted_catches += 1
-                    prism_which_boosted.catches_boosted += 1
-                    bot.loop.create_task(prism_which_boosted.save())
-                    log_stats("boost", {"from": le_emoji})
-                    idx_shift = 0
-                    try:
-                        overflow = False
-                        le_old_emoji = le_emoji
-                        if double_boost:
-                            idx_shift = cattypes.index(le_emoji) + 2
-                        else:
-                            idx_shift = cattypes.index(le_emoji) + 1
-                        le_emoji = cattypes[idx_shift]
-                    except IndexError:
-                        overflow = True
-                        le_emoji = cattypes[-1]
-                        if not channel.forcespawned and server.do_rain:
-                            if idx_shift == len(cattypes) + 1:
-                                rainboost = 600
-                            else:
-                                rainboost = 300
-                            log_stats("boost_to_rain", {"length": str(rainboost)})
-                            channel.cat_rains += int(rainboost / 60) * 22
-                            force_rain_summary = config.cat_cought_rain.get(channel.channel_id, {}).copy()
-                            decided_time = random.uniform(1, 2)
-                            channel.rain_should_end = int(time.time() + decided_time)
-                            channel.yet_to_spawn = 0
-                            if channel.cat_rains > int(rainboost / 60) * 22:
-                                await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
-                                await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
-                                await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
-                            else:
-                                await message.channel.send(f"# ‼️ PRISM BOOST STARTED {rainboost // 60}M RAIN ‼️")
-                                config.cat_cought_rain[channel.channel_id] = {}
-                                config.rain_starter[channel.channel_id] = message.author.id
-                                if not server.legacy_catching and not was_raining:
-                                    # wait out the boosted catch's full late-catching window before the first rain cat spawns
-                                    decided_time = 6
-                                    channel.rain_should_end = int(time.time() + decided_time)
-                                    channel.yet_to_spawn = int(time.time() + decided_time + 10)
-                                bot.loop.create_task(rain_recovery_loop(channel))
-
-                    boost_icon = get_aura_emoji(le_old_emoji, user.cat_auras)
-                    prism_icon = get_emoji("prism")
-                    if double_boost:
-                        suffix_string += f"\n{prism_icon}{prism_icon} {boost_applied_prism} boosted this catch twice from a {boost_icon} {le_old_emoji} cat!"
-                    elif overflow:
-                        suffix_string += f"\n{prism_icon} {boost_applied_prism} tried to boost this catch, but failed!"
-                    else:
-                        suffix_string += f"\n{prism_icon} {boost_applied_prism} boosted this catch from a {boost_icon} {le_old_emoji} cat!"
-
-                    if rainboost:
-                        suffix_string += f" A {rainboost // 60}m rain will start!"
-
-                icon = get_aura_emoji(le_emoji, user.cat_auras)
-
-                if channel.channel_id in config.cat_cought_rain:
-                    if le_emoji not in config.cat_cought_rain[channel.channel_id]:
-                        config.cat_cought_rain[channel.channel_id][le_emoji] = []
-                    for _ in range(silly_amount):
-                        config.cat_cought_rain[channel.channel_id][le_emoji].append(f"<@{user.user_id}>")
-                    for i in packs_gained:
-                        if i not in config.cat_cought_rain[channel.channel_id]:
-                            config.cat_cought_rain[channel.channel_id][i] = []
-                        config.cat_cought_rain[channel.channel_id][i].append(f"<@{user.user_id}>")
-
-                if random.randint(0, 7) == 0:
-                    # shill rains
-                    suffix_string += f"\n☔ get tons of cats and have fun: {get_command_mention('rain')}"
-                if random.randint(1, 20) == 1:
-                    # diplay a hint/fun fact
-                    suffix_string += "\n💡 " + random.choice(data.hints)
-
-                # sparkles
-                sparkle_roll = random.random()
-                sparkle_fired = False
-                for sparkle in data.sparkle_messages:
-                    if sparkle_roll < sparkle["odds"]:
-                        suffix_string += f"\n{get_emoji(sparkle['emoji'])} This message appears on {sparkle['percent']} of catches{sparkle['punct']}"
-                        sparkle_fired = True
-                        break
-
-                if channel.cought:
-                    # custom spawn message
-                    coughstring = channel.cought
-                elif le_emoji in data.custom_cough_strings:
-                    # custom type message
-                    coughstring = data.custom_cough_strings[le_emoji]
-                else:
-                    # default
-                    coughstring = "{username} cought {emoji} {type} cat!!!!1!\nYou now have {count} {cats} of dat type!!!\nthis fella was cought in {time}!!!!"
-
-                button = None
-
-                async def dark_market_cutscene(interaction: discord.Interaction) -> None:
-                    nonlocal message
-                    if interaction.user != message.author:
-                        await interaction.response.send_message(
-                            "the shadow you saw runs away. perhaps you need to be the one to catch the cat.",
-                            ephemeral=True,
-                        )
-                        return
-                    if user.dark_market_active:
-                        await interaction.response.send_message("the shadowy figure is nowhere to be found.", ephemeral=True)
-                        return
-                    user.dark_market_active = True
-                    await user.save()
-                    await interaction.response.send_message("is someone watching after you?", ephemeral=True)
-
-                    for phrase in data.dark_market_followups:
-                        await asyncio.sleep(5)
-                        await interaction.followup.send(phrase, ephemeral=True)
-
-                    await achemb(interaction, "dark_market", "followup")
-
-                if random.randint(0, 10) == 0 and user.total_catches > 50 and not user.dark_market_active:
-                    button = Button(label="You see a shadow...", style=ButtonStyle.red)
-                    button.callback = dark_market_cutscene
-                elif config.WEBHOOK_VERIFY and vote_time_user.vote_time_topgg + 43200 < time.time():
-                    button = Button(
-                        emoji=get_emoji("topgg"),
-                        label=random.choice(data.vote_button_texts),
-                        url="https://top.gg/bot/966695034340663367/vote",
-                    )
-                elif random.randint(0, 20) == 0:
-                    button = Button(label="Join our Discord!", url="https://discord.gg/staring")
-                elif random.randint(0, 500) == 0:
-                    button = Button(label="John Discord 🤠", url="https://discord.gg/staring")
-                elif random.randint(0, 50000) == 0:
-                    button = Button(
-                        label="DAVE DISCORD 😀💀⚠️🥺",
-                        url="https://discord.gg/staring",
-                    )
-                elif random.randint(0, 5000000) == 0:
-                    button = Button(
-                        label="JOHN AND DAVE HAD A SON 💀🤠😀⚠️🥺",
-                        url="https://discord.gg/staring",
-                    )
-
-                if vote_time_user.tutorial_state < 10 and vote_time_user.tutorial_state not in [0, 2]:
-                    suffix_string += f"\n👋 Check out the {get_command_mention('tutorial')} (includes a free gift!)"
-
-                user[f"cat_{le_emoji}"] += silly_amount
-                new_count = user[f"cat_{le_emoji}"]
-
-                async def delete_cat() -> None:
-                    try:
-                        cat_spawn = send_target.get_partial_message(cat_temp)
-                        await cat_spawn.delete()
-                    except Exception:
-                        pass
-
-                is_rain_catch = cat_rain_end or channel.cat_rains > 0
-                belated_entry["is_rain"] = is_rain_catch
-                # a catch boosted into starting a rain still gets the full late-catching window
-                belated_is_rain = is_rain_catch and was_raining
-                belated_entry["late_rain"] = belated_is_rain
-
-                async def send_confirm() -> discord.Message | None:
-                    nonlocal suffix_string
-                    try:
-                        assert le_emoji is not None
-
-                        suffix_string = suffix_string.rstrip().replace("\n", "\n-# ")
-
-                        catch_text = (
-                            coughstring.replace("{username}", message.author.name.replace("_", "\\_"))
-                            .replace("{emoji}", str(icon))
-                            .replace("{type}", le_emoji)
-                            .replace("{count}", f"{new_count:,}")
-                            .replace("{cats}", plural("cat", new_count))
-                            .replace("{time}", caught_time[:-1])
-                            + suffix_string
-                        )
-
-                        if is_rain_catch:
-                            cat_spawn = send_target.get_partial_message(cat_temp)
-                            view = LayoutView(timeout=1 if not button or button.url else VIEW_TIMEOUT)
-                            view.add_item(TextDisplay(catch_text))
-                            if button:
-                                view.add_item(ActionRow(button))
-                            try:
-                                _ = await asyncio.wait_for(temp_message_queue[cat_temp].get(), timeout=0.5)
-                            except TimeoutError:
-                                pass
-                            result = await cat_spawn.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
-                            return result
-
-                        if button:
-                            view = View(timeout=1 if button.url else VIEW_TIMEOUT)
-                            view.add_item(button)
-                            result = await send_target.send(catch_text, view=view)
-                        else:
-                            result = await send_target.send(catch_text)
-                        return result
-
-                    except Exception:
-                        pass
-
-                user.total_catches += 1
-                user.last_catch = int(time.time())
-                user.last_catch_channel = message.channel.id
-                if do_time:
-                    user.total_catch_time += int(time_caught)
-
-                # handle fastest and slowest catches
-                if do_time and time_caught < user.time:
-                    user.time = time_caught
-                if do_time and time_caught > user.timeslow:
-                    user.timeslow = time_caught
-
-                if channel.cat_rains > 0:
-                    user.rain_participations += 1
-
-                await user.save()
-
-                if server.legacy_catching:
-                    await asyncio.gather(delete_cat(), send_confirm())
-                else:
-                    result = await send_confirm()
-                    bot.loop.create_task(
-                        belated_window_task(
-                            send_target.get_partial_message(cat_temp),
-                            1 if belated_is_rain else 5,
-                            bonus_chance,
-                            result,
-                            is_rain=is_rain_catch,
-                            entry=belated_entry,
-                        )
-                    )
-
-                log_stats("precatch", {"amount": "1", "cattype": channel.cattype})
-                log_stats("postcatch", {"amount": str(silly_amount), "cattype": le_emoji})
-
-                if sparkle_fired and not user.lucky:
-                    await achemb(message, "lucky", "send")
-                if message.content == "CAT" and not user.loud_cat:
-                    await achemb(message, "loud_cat", "send")
-                if bot.user in message.mentions and message.reference and message.reference.message_id == cat_temp and not user.ping_reply:
-                    await achemb(message, "ping_reply", "send")
-                if channel.cat_rains > 0 and not user.cat_rain:
-                    await achemb(message, "cat_rain", "send")
-
-                if not user.first:
-                    await achemb(message, "first", "send")
-
-                if user.time <= 5 and not user.fast_catcher:
-                    await achemb(message, "fast_catcher", "send")
-
-                if user.timeslow >= 3600 and not user.slow_catcher:
-                    await achemb(message, "slow_catcher", "send")
-
-                if time_caught in [3.14, 31.41, 31.42, 194.15, 194.16, 1901.59, 11655.92, 11655.93] and not user.pie:
-                    await achemb(message, "pie", "send")
-
-                if time_caught > 0 and time_caught == int(time_caught) and not user.perfection:
-                    await achemb(message, "perfection", "send")
-
-                if did_boost and not user.boosted:
-                    await achemb(message, "boosted", "send")
-
-                if "undefined" not in caught_time and time_caught > 0 and not user.all_the_same:
-                    raw_digits = "".join(char for char in caught_time[:-1] if char.isdigit())
-                    if len(set(raw_digits)) == 1:
-                        await achemb(message, "all_the_same", "send")
-
-                if suffix_string.count("\n") >= 4 and not user.certified_yapper:
-                    await achemb(message, "certified_yapper", "send")
-
-                # handle battlepass
-                await refresh_quests(user)
-                quests = await build_catch_quests(user, channel.cattype, time_caught, did_boost)
-
-                # handle catnip bounties
-                await bounty(message, user, channel.cattype)
-
-                # handle quests
-                await multi_progress(message, user, quests, False)
-
-                if vote_time_user.tutorial_state == 0:
-                    text = f"👋 Welcome to Cat Bot! Check out the {get_command_mention('tutorial')} to get started (includes a free gift!)"
-                    try:
-                        await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
-                    except Exception:
-                        await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
-                    vote_time_user.tutorial_state = 1
-                    await vote_time_user.save()
-                elif vote_time_user.tutorial_state == 2:
-                    text = f"✅ Run {get_command_mention('tutorial')} to continue"
-                    try:
-                        await message.reply(text, allowed_mentions=discord.AllowedMentions(users=True))
-                    except Exception:
-                        await message.channel.send(f"{message.author.mention} {text}", allowed_mentions=discord.AllowedMentions(users=True))
-                    vote_time_user.tutorial_state = 3
-                    await vote_time_user.save()
-            finally:
-                if cat_rain_end:
-                    await channel.save()
-                    bot.loop.create_task(rain_end(message, channel, force_rain_summary))
-                if decided_time:
-                    # shift decided_time to reduce load
-                    if decided_time > 10:
-                        # ignore cat rains
-                        start_time = channel.yet_to_spawn
-                        shifts = [0] + [x for n in range(1, 11) for x in (n, -n)]
-                        for shift in shifts:
-                            c = await Channel.count("yet_to_spawn = $1", start_time + shift)
-                            if c < 5:
-                                channel.yet_to_spawn = start_time + shift
-                                decided_time += shift
-                                break
-
-                    await channel.save()
-
-                    if random.randint(1, 20) == 7:
-                        bot.loop.create_task(refresh_auras(message, channel.cattype))
-
-                    await asyncio.sleep(decided_time)
-                    temp_catches_storage.discard(pls_remove_me_later_k_thanks)
-                    await spawn_cat(message.channel.id)
-                else:
-                    await channel.save()
-                    temp_catches_storage.discard(pls_remove_me_later_k_thanks)
+        await catch_cat(message)
 
     # owner commands are real prefix commands now
     # (see the "owner commands" section near the end of the file, after the admin commands)
