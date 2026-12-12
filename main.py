@@ -327,6 +327,9 @@ def pack_field(name: str) -> str:
     return f"pack_{name.lower()}"
 
 
+pack_columns = [pack_field(name) for name in pack_names]
+
+
 def is_exclusive_pack(pack: PackEntry | dict) -> bool:
     return pack["value"] < 0
 
@@ -12010,12 +12013,15 @@ async def owner_merge(ctx: commands.Context, from_ref: str, to_ref: str) -> None
 
         refunded = await move_prisms(conn, src, dst["guild_id"], dst["user_id"])
 
-        columns = [f"cat_{c}" for c in cattypes] + list(ach_names)
+        columns = [f"cat_{c}" for c in cattypes] + list(ach_names) + pack_columns + ["rain_minutes"]
         new_values = {}
         for col in cattypes:
             new_values[f"cat_{col}"] = min(2147483647, src[f"cat_{col}"] + dst[f"cat_{col}"] + refunded)
         for ach in ach_names:
             new_values[ach] = bool(src[ach] or dst[ach])
+        for col in pack_columns:
+            new_values[col] = min(2147483647, src[col] + dst[col])
+        new_values["rain_minutes"] = min(32767, src["rain_minutes"] + dst["rain_minutes"])
 
         # to profile gets everything, from profile is cleared
         for col in columns:
@@ -12025,6 +12031,8 @@ async def owner_merge(ctx: commands.Context, from_ref: str, to_ref: str) -> None
             src[f"cat_{col}"] = 0
         for ach in ach_names:
             src[ach] = False
+        for col in pack_columns + ["rain_minutes"]:
+            src[col] = 0
         await src.save()
 
     await ctx.reply(f"merged profile {from_id} into {to_id} ({refunded} {plural('prism', refunded)} refunded as cats)")
