@@ -2839,6 +2839,7 @@ async def catch_cat(message: discord.Message) -> None:
                             await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
                             await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
                             await message.channel.send(f"# ‼️‼️ RAIN EXTENDED BY {int(rainboost / 60)} MINUTES ‼️‼️")
+                            await announce_rain_remaining(message.channel.id, channel.cat_rains)
                         else:
                             await message.channel.send(f"# ‼️ PRISM BOOST STARTED {rainboost // 60}M RAIN ‼️")
                             config.cat_cought_rain[channel.channel_id] = {}
@@ -2849,7 +2850,6 @@ async def catch_cat(message: discord.Message) -> None:
                                 channel.rain_should_end = int(time.time() + decided_time)
                                 channel.yet_to_spawn = int(time.time() + decided_time + 10)
                             bot.loop.create_task(rain_recovery_loop(channel))
-                        await announce_rain_remaining(message.channel.id, channel.cat_rains)
 
                 boost_icon = get_aura_emoji(le_old_emoji, user.cat_auras)
                 prism_icon = get_emoji("prism")
@@ -5809,7 +5809,6 @@ async def rain(message: discord.Interaction, minutes: int | None = None):
         config.cat_cought_rain[channel.channel_id] = {}
         config.rain_starter[channel.channel_id] = interaction.user.id if not anon else 0
         await spawn_cat(interaction.channel.id)
-        await announce_rain_remaining(interaction.channel.id, channel.cat_rains)
         await rain_recovery_loop(channel)
 
     async def rain_modal(interaction: discord.Interaction) -> None:
@@ -6780,7 +6779,7 @@ async def packs(message: discord.Interaction):
         if user.locked_packs:
             footer_parts.append(f"🔒 {', '.join(user.locked_packs)}")
         if footer_parts:
-            embed.add_item(TextDisplay("-# " + " | ".join(footer_parts)))
+            embed.add_item(TextDisplay("-# " + " • ".join(footer_parts)))
         view.add_item(embed)
         return view
 
