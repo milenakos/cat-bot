@@ -10985,7 +10985,20 @@ async def discardrainbowaura(message: discord.Interaction, rainbow_aura: str):
 async def leaderboards(
     message: discord.Interaction,
     leaderboard_type: Literal[
-        "Cats", "Value", "Fast", "Slow", "Cattlepass", "Cookies", "Coffees", "Fish", "Pig", "Cat Dollars", "Prisms", "Aura", "Rain Started"
+        "Cats",
+        "Catches",
+        "Value",
+        "Fast",
+        "Slow",
+        "Cattlepass",
+        "Cookies",
+        "Coffees",
+        "Fish",
+        "Pig",
+        "Cat Dollars",
+        "Prisms",
+        "Aura",
+        "Rain Started",
     ]
     | None = None,
     cat_type: str | None = None,
@@ -11062,6 +11075,7 @@ async def leaderboards(
         unit = None
         final_value = None
         catalog_section = None
+        cutoff_footer = False
         guild_id = message.guild.id
         query = order = ahead = None
         args: list = [guild_id]
@@ -11138,6 +11152,17 @@ async def leaderboards(
                             catmoji = get_emoji(rarest.lower() + "cat")
                             joined = f"{holder_count} people" if holder_count > 10 else ", ".join(f"<@{row['user_id']}>" for row in holder_rows)
                             catalog_section = Section(f"Rarest cat: {catmoji} ({joined}'s)", catalog_button)
+                case "Catches":
+                    unit = "catches"
+                    query = "SELECT user_id, total_catches FROM profile WHERE guild_id = $1 AND total_catches > 0"
+                    order, ahead = ranked_metric("total_catches")
+                    final_value = "total_catches"
+                    cutoff_footer = bool(
+                        await _get_pool().fetchval(
+                            "SELECT EXISTS(SELECT 1 FROM profile WHERE guild_id = $1 AND new_user = false)",
+                            guild_id,
+                        )
+                    )
                 case "Value":
                     unit = "value"
                     total_sum_expr = RawSQL("(" + " + ".join(f'({CAT_VALUES[i]}) * "cat_{i}"' for i in cattypes if i) + ") AS final_value")
@@ -11371,6 +11396,8 @@ async def leaderboards(
         if self_string:
             embedVar.add_item(Separator())
             embedVar.add_item(TextDisplay(self_string))
+        if cutoff_footer:
+            embedVar.add_item(TextDisplay("-# \\*this stat is only tracked since February 2025"))
 
         if not locked and last_page > 0:
             prev_button = Button(emoji="⬅️", disabled=page_number == 0, custom_id=str(page_number - 1))
