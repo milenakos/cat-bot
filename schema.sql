@@ -275,6 +275,8 @@ CREATE TABLE public.profile (
     highlighted_stat_two character varying(30) DEFAULT 'bp_current'::character varying,
     highlighted_stat_three character varying(30) DEFAULT 'profile_value'::character varying,
     highlighted_ach character varying(30) DEFAULT ''::character varying,
+    looking_for character varying(40) DEFAULT ''::character varying,
+    locked_packs character varying[] DEFAULT '{}'::character varying[],
     puzzle_pieces integer DEFAULT 0,
     cookies bigint DEFAULT 0,
     cookieclicker boolean DEFAULT false,

@@ -6150,7 +6150,7 @@ async def start_scratch_game(
 ) -> bool:
     async with transaction() as conn:
         profile = await Profile.get_or_create(conn, guild_id=user.guild_id, user_id=user.user_id)
-        if profile.pack_lucky < 1:
+        if profile.pack_lucky < 1 or "Lucky" in profile.locked_packs:
             return False
 
         log_stats("pack_open", {"pack": "Lucky"})
@@ -6246,7 +6246,7 @@ async def start_scratch_game(
                         await do_funny(interaction)
                         return
                     if not await start_scratch_game(interaction, user, owner):
-                        await interaction.response.send_message("You have no Lucky packs!", ephemeral=True)
+                        await interaction.response.send_message("You have no unlocked Lucky packs!", ephemeral=True)
 
                 again.callback = scratch_again
                 view.add_item(ActionRow(again))
@@ -6269,6 +6269,7 @@ async def packs(message: discord.Interaction):
         return await do_funny(message)
 
     open_at_once = 1
+    packs_message: discord.Message | None = None
     guild_id = message.guild.id
     user_id = message.user.id
     user = await Profile.get_or_create(guild_id=guild_id, user_id=user_id)
@@ -6287,11 +6288,12 @@ async def packs(message: discord.Interaction):
     async def process_pack_opening(pack_types: set[str] | None = None, max_packs: int | None = None) -> tuple[Container | None, int, bool]:
         async with transaction() as conn:
             profile = await Profile.get_or_create(conn, guild_id=guild_id, user_id=user_id)
+            locked_packs = set(profile.locked_packs)
 
             total_packs = sum(
                 profile[pack_field(pack["name"])]
                 for pack in data.pack_data
-                if pack["name"] not in interactive_packs and (pack_types is None or pack["name"] in pack_types)
+                if pack["name"] not in interactive_packs and pack["name"] not in locked_packs and (pack_types is None or pack["name"] in pack_types)
             )
             if max_packs is not None:
                 total_packs = min(total_packs, max_packs)
@@ -6311,7 +6313,7 @@ async def packs(message: discord.Interaction):
                 if opened_packs >= total_packs:
                     break
                 pack_name = pack_data["name"]
-                if pack_name in interactive_packs or (pack_types is not None and pack_name not in pack_types):
+                if pack_name in interactive_packs or pack_name in locked_packs or (pack_types is not None and pack_name not in pack_types):
                     continue
                 pack_id = pack_field(pack_name)
                 amount_to_open = min(profile[pack_id], total_packs - opened_packs)
@@ -6367,7 +6369,7 @@ async def packs(message: discord.Interaction):
         options = []
         for pack in sorted(data.pack_data, key=lambda pack: pack["special"]):
             pack_name = pack["name"]
-            if pack_name in interactive_packs:
+            if pack_name in interactive_packs or pack_name in user.locked_packs:
                 continue
             pack_count = user[pack_field(pack_name)]
             if pack_count < 1:
@@ -6404,7 +6406,10 @@ async def packs(message: discord.Interaction):
             if pack_count < 1:
                 continue
 
-            if is_exclusive_pack(pack):
+            locked = pack_name in profile.locked_packs
+            if locked:
+                style = ButtonStyle.gray
+            elif is_exclusive_pack(pack):
                 style = ButtonStyle.red
             elif pack["special"]:
                 style = ButtonStyle.green
@@ -6412,14 +6417,15 @@ async def packs(message: discord.Interaction):
                 style = ButtonStyle.blurple
             button = Button(
                 emoji=get_emoji(pack_name.lower() + "pack"),
-                label=f"{pack_name} ({pack_count:,})",
+                label=f"{pack_name} ({pack_count:,}){' 🔒' if locked else ''}",
                 style=style,
                 custom_id=pack_name,
+                disabled=locked,
             )
             button.callback = open_pack
             buttons.append(button)
             total_packs += pack_count
-            if pack_name not in interactive_packs:
+            if pack_name not in interactive_packs and not locked:
                 bulkable_packs += pack_count
         if total_packs == 0:
             buttons.append(Button(label="No packs left!", disabled=True))
@@ -6570,6 +6576,10 @@ async def packs(message: discord.Interaction):
 
         pack = interaction.custom_id
 
+        if pack in user.locked_packs:
+            await interaction.response.send_message("This pack is locked!", ephemeral=True)
+            return
+
         if pack == "Lucky":
 
             async def after_scratch(view: LayoutView, profile: Profile) -> None:
@@ -6584,7 +6594,7 @@ async def packs(message: discord.Interaction):
                         await do_funny(interaction)
                         return
                     if not await start_scratch_game(interaction, user, message.user, finish_view=after_scratch, on_complete=advance_tutorial):
-                        await interaction.response.send_message("You have no Lucky packs!", ephemeral=True)
+                        await interaction.response.send_message("You have no unlocked Lucky packs!", ephemeral=True)
 
                 again.callback = scratch_again
                 back_button = Button(label="Back", style=ButtonStyle.primary, emoji="⬅️")
@@ -6602,7 +6612,7 @@ async def packs(message: discord.Interaction):
         opened: tuple[str, int, int, list[str]] | None = None
         async with transaction() as conn:
             profile = await Profile.get_or_create(conn, guild_id=guild_id, user_id=user_id)
-            if profile[pack_field(pack)] >= 1:
+            if profile[pack_field(pack)] >= 1 and pack not in profile.locked_packs:
                 chosen_type, cat_amount, upgrades, reward_texts, extras = get_pack_rewards(PACK_INDEX[pack])
                 assert isinstance(reward_texts, list)
                 apply_pack_rewards(profile, {chosen_type: cat_amount}, extras, upgrades, 1)
@@ -6671,14 +6681,70 @@ async def packs(message: discord.Interaction):
         open_at_once = open_amounts[(open_amounts.index(open_at_once) + 1) % len(open_amounts)]
         await interaction.response.edit_message(view=await gen_main())
 
-    async def send_help(interaction: discord.Interaction) -> None:
+    async def manage_locks(interaction: discord.Interaction) -> None:
+        if interaction.user != message.user:
+            await do_funny(interaction)
+            return
+
+        async def save_locks(interaction: discord.Interaction) -> None:
+            item = modal.find_item(67)
+            assert isinstance(item, discord.ui.Select)
+            user.locked_packs = list(item.values)
+            await user.save()
+            await interaction.response.edit_message(view=build_help_view())
+            if packs_message:
+                try:
+                    await packs_message.edit(view=await gen_main())
+                except Exception:
+                    pass
+
+        await user.refresh_from_db()
+        modal = Modal(title="Lock Packs")
+        options = []
+        for pack in sorted(data.pack_data, key=lambda pack: pack["special"]):
+            pack_name = pack["name"]
+            pack_count = user[pack_field(pack_name)]
+            if pack_count < 1:
+                continue
+            options.append(
+                discord.SelectOption(
+                    emoji=get_emoji(pack_name.lower() + "pack"),
+                    label=f"{pack_name} ({pack_count:,})",
+                    value=pack_name,
+                    default=pack_name in user.locked_packs,
+                )
+            )
+        if not options:
+            await interaction.response.send_message("u have no packs", ephemeral=True)
+            return
+        modal.add_item(
+            discord.ui.Label(
+                text="Locked packs cannot be opened",
+                description="Select the pack types to lock.",
+                component=discord.ui.Select(options=options, id=67, min_values=0, max_values=len(options), required=False),
+            )
+        )
+        modal.on_submit = save_locks
+        await interaction.response.send_modal(modal)
+
+    def build_help_view() -> LayoutView:
         help_text = f"""{description}
 
 **Special Packs** are highlighted in *green* and have a 70% upgrade chance instead of 30%.
 **Exclusive Packs** are highlighted in *red* and have a completely different opening mechanism.
 
 [Check the Cat Bot Wiki](<https://catbot.wiki/packs>) for exact pack values, rewards, and opening mechanics."""
-        await interaction.response.send_message(help_text, ephemeral=True)
+        lock_button = Button(emoji="🔒", label=f"Manage Locks ({len(user.locked_packs)})" if user.locked_packs else "Manage Locks")
+        lock_button.callback = manage_locks
+        help_view = LayoutView(timeout=VIEW_TIMEOUT)
+        help_view.add_item(Container(help_text, Separator(), Section("Locked packs cannot be opened.", lock_button)))
+        return help_view
+
+    async def send_help(interaction: discord.Interaction) -> None:
+        nonlocal packs_message
+        packs_message = interaction.message
+        await user.refresh_from_db()
+        await interaction.response.send_message(view=build_help_view(), ephemeral=True)
 
     async def gen_main() -> LayoutView:
         view = LayoutView(timeout=VIEW_TIMEOUT)
@@ -6686,12 +6752,14 @@ async def packs(message: discord.Interaction):
         view.add_item(await inventory_row(user, "goldpack"))
 
         buttons, total_packs = gen_buttons(user)
-        help_button = Button(emoji="❓")
+        help_button = Button(emoji="ℹ️")
         help_button.callback = send_help
         embed = Container(Section(f"## {get_emoji('goldpack')} Packs", help_button))
 
         if user.packs_opened < 20:
             embed.add_item(TextDisplay(description))
+        if user.locked_packs:
+            embed.add_item(TextDisplay(f"-# 🔒 Locked packs: {', '.join(user.locked_packs)}"))
         if total_packs >= 10:
             amount_button = Button(label=str(open_at_once))
             amount_button.callback = switch_amount

@@ -265,6 +265,8 @@ class Profile(catpg.Model):
     highlighted_stat_two: str
     highlighted_stat_three: str
     highlighted_ach: str
+    looking_for: str
+    locked_packs: list[str]
     puzzle_pieces: int
     cookies: int
     cookieclicker: bool
