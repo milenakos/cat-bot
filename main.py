@@ -5341,9 +5341,10 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
             options = []
             mappings = ["highlighted_stat", "highlighted_stat_two", "highlighted_stat_three"]
             for num, (col, stat) in enumerate(zip(mappings, highlights)):
-                emoji = stat.split(" ")[0]
-                rest = stat.removeprefix(emoji + " ")
-                options.append(discord.SelectOption(emoji=emoji, label=rest, description=f"Line {num + 1}", value=col))
+                emoji_char = stat.split(" ")[0]
+                rest = stat.removeprefix(emoji_char + " ")
+                label = re.sub(r"<a?:[A-Za-z0-9_]+:[0-9]+>", "", rest)
+                options.append(discord.SelectOption(emoji=emoji_char, label=label, description=f"Line {num + 1}", value=col))
 
             options.append(
                 discord.SelectOption(
@@ -6408,11 +6409,11 @@ async def packs(message: discord.Interaction):
         buttons = []
         total_packs = 0
         bulkable_packs = 0
-        for pack in data.pack_data:
+        available_packs = [pack for pack in data.pack_data if profile[pack_field(pack["name"])] >= 1]
+        available_packs.sort(key=lambda pack: pack["name"] in profile.locked_packs)
+        for pack in available_packs:
             pack_name = pack["name"]
             pack_count = profile[pack_field(pack_name)]
-            if pack_count < 1:
-                continue
 
             locked = pack_name in profile.locked_packs
             if locked:
@@ -6425,7 +6426,7 @@ async def packs(message: discord.Interaction):
                 style = ButtonStyle.blurple
             button = Button(
                 emoji=get_emoji(pack_name.lower() + "pack"),
-                label=f"{pack_name} ({pack_count:,}){' 🔒' if locked else ''}",
+                label=f"{pack_name} ({pack_count:,})",
                 style=style,
                 custom_id=pack_name,
                 disabled=locked,
