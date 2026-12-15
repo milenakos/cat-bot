@@ -2470,7 +2470,6 @@ async def catch_cat(message: discord.Message) -> None:
             else:
                 decided_time = random.uniform(1, 2)
                 channel.rain_should_end = int(time.time() + decided_time)
-                await announce_rain_remaining(message.channel.id, channel.cat_rains)
 
         belated_entry = {
             "time": 0,
@@ -2483,6 +2482,8 @@ async def catch_cat(message: discord.Message) -> None:
             "full_event": asyncio.Event(),
         }
         config.belated_catchers[message.channel.id] = belated_entry
+        if channel.cat_rains > 0 and not cat_rain_end:
+            await announce_rain_remaining(message.channel.id, channel.cat_rains)
 
         if channel.yet_to_spawn < time.time():
             # if there isnt already a scheduled spawn
@@ -5224,6 +5225,9 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
                 person.looking_for = values[0]
                 person[target_column] = "looking_for"
                 await person.save()
+                for stat in stats:
+                    if len(stat) == 3 and stat[0] == "looking_for":
+                        stat[2] = f"Looking for: {format_looking_for(person.looking_for)}"
                 await edit_profile(interaction, True)
 
             modal = Modal(title="Looking For...")
@@ -6704,7 +6708,7 @@ async def packs(message: discord.Interaction):
         for pack in sorted(data.pack_data, key=lambda pack: pack["special"]):
             pack_name = pack["name"]
             pack_count = user[pack_field(pack_name)]
-            if pack_count < 1:
+            if pack_count < 1 and pack_name not in user.locked_packs:
                 continue
             options.append(
                 discord.SelectOption(
