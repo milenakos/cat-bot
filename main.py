@@ -415,6 +415,15 @@ async def is_rain_active(channel_id: int) -> bool:
         return False
 
 
+async def announce_rain_remaining(channel_id: int, remaining: int) -> None:
+    if remaining <= 0 or remaining % 44 != 0:
+        return
+    try:
+        await bot.get_partial_messageable(channel_id).send(f"‼️ {remaining} CATS REMAINING ‼️")
+    except Exception:
+        pass
+
+
 async def try_dm(user_id: int, *args, **kwargs) -> discord.Message | None:
     try:
         global_user = await User.get_or_create(user_id=user_id)
@@ -2461,6 +2470,7 @@ async def catch_cat(message: discord.Message) -> None:
             else:
                 decided_time = random.uniform(1, 2)
                 channel.rain_should_end = int(time.time() + decided_time)
+                await announce_rain_remaining(message.channel.id, channel.cat_rains)
 
         belated_entry = {
             "time": 0,
@@ -2838,6 +2848,7 @@ async def catch_cat(message: discord.Message) -> None:
                                 channel.rain_should_end = int(time.time() + decided_time)
                                 channel.yet_to_spawn = int(time.time() + decided_time + 10)
                             bot.loop.create_task(rain_recovery_loop(channel))
+                        await announce_rain_remaining(message.channel.id, channel.cat_rains)
 
                 boost_icon = get_aura_emoji(le_old_emoji, user.cat_auras)
                 prism_icon = get_emoji("prism")
@@ -5403,6 +5414,7 @@ async def rain_recovery_loop(channel: Channel) -> None:
             await spawn_cat(channel.channel_id)
             channel.cat_rains -= 1
             await channel.save()
+            await announce_rain_remaining(channel.channel_id, channel.cat_rains)
 
 
 def build_rain_summary_view(text: str, starter_id: int, guild_id: int, thankable: bool) -> LayoutView:
@@ -5712,6 +5724,7 @@ async def rain(message: discord.Interaction, minutes: int | None = None):
         config.cat_cought_rain[channel.channel_id] = {}
         config.rain_starter[channel.channel_id] = interaction.user.id if not anon else 0
         await spawn_cat(interaction.channel.id)
+        await announce_rain_remaining(interaction.channel.id, channel.cat_rains)
         await rain_recovery_loop(channel)
 
     async def rain_modal(interaction: discord.Interaction) -> None:
