@@ -4921,6 +4921,20 @@ async def stats_command(
     await message.response.send_message(view=await gen_page(person_id, page))
 
 
+def format_looking_for(value: str) -> str:
+    if value.startswith("cat:"):
+        cat = value.removeprefix("cat:")
+        return f"{get_emoji(cat.lower() + 'cat')} {cat} cat"
+    if value.startswith("pack:"):
+        pack = value.removeprefix("pack:")
+        return f"{get_emoji(pack.lower() + 'pack')} {pack} pack"
+    if value == "prisms":
+        return f"{get_emoji('prism')} Prisms"
+    if value == "rain":
+        return "☔ Rain"
+    return value
+
+
 def get_highlights(person: Profile, stats: list[list[str]]) -> list[str]:
     assert bot.user is not None
 
@@ -4954,7 +4968,11 @@ async def gen_inventory(
 
     await refresh_quests(person)
 
-    things = get_highlights(person, await gen_stats(person, ""))
+    stats = await gen_stats(person, "")
+    stats.append(["🔎", "Looking For"])
+    looking_for = format_looking_for(person.looking_for) if person.looking_for else "Not set"
+    stats.append(["looking_for", "🔎", f"Looking for: {looking_for}"])
+    things = get_highlights(person, stats)
 
     # around here we count aches
     unlocked, total = count_achievements(person)
@@ -5158,6 +5176,9 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
     user = await User.get_or_create(user_id=message.user.id)
     view_user = await User.get_or_create(user_id=person_id.id)
     stats = await gen_stats(person, "")
+    stats.append(["🔎", "Looking For"])
+    looking_for = format_looking_for(person.looking_for) if person.looking_for else "Not set"
+    stats.append(["looking_for", "🔎", f"Looking for: {looking_for}"])
 
     async def confirm_report(interaction: discord.Interaction) -> None:
         try:
@@ -5190,6 +5211,53 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
 
         column = ""
 
+        async def edit_looking_for(interaction: discord.Interaction, target_column: str) -> None:
+            async def on_submit(interaction: discord.Interaction) -> None:
+                cat_item = modal.find_item(67)
+                other_item = modal.find_item(68)
+                assert isinstance(cat_item, discord.ui.Select)
+                assert isinstance(other_item, discord.ui.Select)
+                values = list(cat_item.values) + list(other_item.values)
+                if len(values) != 1:
+                    await interaction.response.send_message("Select exactly one item to look for!", ephemeral=True)
+                    return
+                person.looking_for = values[0]
+                person[target_column] = "looking_for"
+                await person.save()
+                await edit_profile(interaction, True)
+
+            modal = Modal(title="Looking For...")
+            cat_options = [discord.SelectOption(label=cat, emoji=get_emoji(cat.lower() + "cat"), value=f"cat:{cat}") for cat in cattypes]
+            other_options = [
+                discord.SelectOption(
+                    label=pack["name"],
+                    emoji=get_emoji(pack["name"].lower() + "pack"),
+                    value=f"pack:{pack['name']}",
+                )
+                for pack in sorted(data.pack_data, key=lambda pack: pack["special"])
+            ]
+            other_options.extend(
+                [
+                    discord.SelectOption(label="Prisms", emoji=get_emoji("prism"), value="prisms"),
+                    discord.SelectOption(label="Rain", emoji="☔", value="rain"),
+                ]
+            )
+            modal.add_item(
+                discord.ui.Label(
+                    text="Cat type",
+                    description="Pick exactly one item to look for.",
+                    component=discord.ui.Select(options=cat_options, id=67, min_values=0, max_values=1, required=False),
+                )
+            )
+            modal.add_item(
+                discord.ui.Label(
+                    text="Pack / Other",
+                    component=discord.ui.Select(options=other_options, id=68, min_values=0, max_values=1, required=False),
+                )
+            )
+            modal.on_submit = on_submit
+            await interaction.response.send_modal(modal)
+
         def stat_select(category) -> None:
             if "ach" in column:
                 ach_ids = get_category_achs(category)
@@ -5218,8 +5286,16 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
                     category_select()
                     await interaction.response.edit_message(view=view)
                 else:
+                    selected = select.values[0]
+                    if selected == "looking_for" and "ach" not in column:
+                        other_columns = [c for c in ("highlighted_stat", "highlighted_stat_two", "highlighted_stat_three") if c != column]
+                        if any(person[c] == "looking_for" for c in other_columns):
+                            await interaction.response.send_message("You can only have one Looking for stat!", ephemeral=True)
+                            return
+                        await edit_looking_for(interaction, column)
+                        return
                     # update the stat
-                    person[column] = select.values[0]
+                    person[column] = selected
                     await person.save()
                     await edit_profile(interaction, True)
 
