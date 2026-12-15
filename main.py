@@ -6767,8 +6767,6 @@ async def packs(message: discord.Interaction):
 
         if user.packs_opened < 20:
             embed.add_item(TextDisplay(description))
-        if user.locked_packs:
-            embed.add_item(TextDisplay(f"-# 🔒 Locked packs: {', '.join(user.locked_packs)}"))
         if total_packs >= 10:
             amount_button = Button(label=str(open_at_once))
             amount_button.callback = switch_amount
@@ -6776,8 +6774,13 @@ async def packs(message: discord.Interaction):
         embed.add_item(Separator())
         for row in buttons:
             embed.add_item(row)
+        footer_parts = []
         if total_packs >= 10:
-            embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
+            footer_parts.append(f"{total_packs:,} total")
+        if user.locked_packs:
+            footer_parts.append(f"🔒 {', '.join(user.locked_packs)}")
+        if footer_parts:
+            embed.add_item(TextDisplay("-# " + " | ".join(footer_parts)))
         view.add_item(embed)
         return view
 
