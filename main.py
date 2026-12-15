@@ -2183,9 +2183,12 @@ async def play_minigame(interaction: discord.Interaction, belated: dict | None =
             profile = await Profile.get_or_create(user_id=interaction.user.id, guild_id=interaction.guild.id)
             profile.bonus_catches += 1
             profile[f"cat_{cattype}"] += 3
+            new_count = profile[f"cat_{cattype}"]
             await profile.save()
             icon = get_aura_emoji(cattype, profile.cat_auras)
-            await interaction.response.send_message(f"✅ {interaction.user.mention} got +3 {icon} {cattype} bonus cats. ({submitted_time - start:.2f}s)")
+            await interaction.response.send_message(
+                f"✅ {interaction.user.mention} got +3 {icon} {cattype} bonus cats. ({submitted_time - start:.2f}s, {new_count:,} total)"
+            )
             await progress(interaction, profile, "bonus")
             log_stats("minigame_success", {"cattype": cattype})
             await achemb(interaction, "minigamer", "followup")
