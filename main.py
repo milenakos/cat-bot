@@ -4925,10 +4925,10 @@ async def stats_command(
 def format_looking_for(value: str) -> str:
     if value.startswith("cat:"):
         cat = value.removeprefix("cat:")
-        return f"{get_emoji(cat.lower() + 'cat')} {cat} cat"
+        return f"{get_emoji(cat.lower() + 'cat')} {cat}"
     if value.startswith("pack:"):
         pack = value.removeprefix("pack:")
-        return f"{get_emoji(pack.lower() + 'pack')} {pack} pack"
+        return f"{get_emoji(pack.lower() + 'pack')} {pack}"
     if value == "prisms":
         return f"{get_emoji('prism')} Prisms"
     if value == "rain":
@@ -4972,7 +4972,7 @@ async def gen_inventory(
     stats = await gen_stats(person, "")
     stats.append(["🔎", "Looking For"])
     looking_for = format_looking_for(person.looking_for) if person.looking_for else "Not set"
-    stats.append(["looking_for", "🔎", f"Looking for: {looking_for}"])
+    stats.append(["looking_for", "🔎", f"*Looking for:* {looking_for}"])
     things = get_highlights(person, stats)
 
     # around here we count aches
@@ -5213,6 +5213,11 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
         column = ""
 
         async def edit_looking_for(interaction: discord.Interaction, target_column: str) -> None:
+            other_columns = [c for c in ("highlighted_stat", "highlighted_stat_two", "highlighted_stat_three") if c != target_column]
+            if any(person[c] == "looking_for" for c in other_columns):
+                await interaction.response.send_message("You can only have one Looking for stat!", ephemeral=True)
+                return
+
             async def on_submit(interaction: discord.Interaction) -> None:
                 cat_item = modal.find_item(67)
                 other_item = modal.find_item(68)
@@ -5246,16 +5251,16 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
                     discord.SelectOption(label="Rain", emoji="☔", value="rain"),
                 ]
             )
+            modal.add_item(TextDisplay("Pick one item you are looking for (leave one of the selects empty)"))
             modal.add_item(
                 discord.ui.Label(
-                    text="Cat type",
-                    description="Pick exactly one item to look for.",
+                    text="Cat Types",
                     component=discord.ui.Select(options=cat_options, id=67, min_values=0, max_values=1, required=False),
                 )
             )
             modal.add_item(
                 discord.ui.Label(
-                    text="Pack / Other",
+                    text="Packs / Other",
                     component=discord.ui.Select(options=other_options, id=68, min_values=0, max_values=1, required=False),
                 )
             )
@@ -5292,10 +5297,6 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
                 else:
                     selected = select.values[0]
                     if selected == "looking_for" and "ach" not in column:
-                        other_columns = [c for c in ("highlighted_stat", "highlighted_stat_two", "highlighted_stat_three") if c != column]
-                        if any(person[c] == "looking_for" for c in other_columns):
-                            await interaction.response.send_message("You can only have one Looking for stat!", ephemeral=True)
-                            return
                         await edit_looking_for(interaction, column)
                         return
                     # update the stat
@@ -5325,6 +5326,9 @@ async def inventory(message: discord.Interaction, person_id: discord.User | disc
                     person.highlighted_ach = ""
                     await person.save()
                     await edit_profile(interaction, True)
+                    return
+                if select.values[0] == "Looking For" and "ach" not in column:
+                    await edit_looking_for(interaction, column)
                     return
                 stat_select(select.values[0])
                 await interaction.response.edit_message(view=view)
