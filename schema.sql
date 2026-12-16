@@ -365,7 +365,9 @@ CREATE TABLE public.profile (
     ghost_fast boolean DEFAULT false,
     ghost_fine boolean DEFAULT false,
     ghost_rare boolean DEFAULT false,
-    aura_tutorial_seen boolean DEFAULT false
+    aura_tutorial_seen boolean DEFAULT false,
+    bonus_min_rarity character varying(30) DEFAULT 'Fine',
+    bonus_pings_enabled boolean DEFAULT true
 );
 
 ALTER TABLE public.profile OWNER TO cat_bot;

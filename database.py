@@ -356,6 +356,8 @@ class Profile(catpg.Model):
     ghost_fine: bool
     ghost_rare: bool
     aura_tutorial_seen: bool
+    bonus_min_rarity: str
+    bonus_pings_enabled: bool
 
 
 Profile.__annotations__.update({"4k": bool, "8k": bool, "???": bool})

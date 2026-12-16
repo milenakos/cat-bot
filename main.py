@@ -2289,10 +2289,29 @@ async def belated_window_task(
     # non-rain bonus: minigame button
     if has_bonus:
         log_stats("bonus_cat", {"rain": "false", "cattype": belated["cattype"]})
+
+        cattype_index = cattypes.index(belated["cattype"])
+
+        def opted_out_of_bonus(profile: Profile) -> bool:
+            threshold = profile.bonus_min_rarity if profile.bonus_min_rarity in cattypes else "Fine"
+            return cattype_index < cattypes.index(threshold)
+
+        opted_out = [opted_out_of_bonus(profile) for profile in eligible_profiles]
+        if all(opted_out):
+            log_stats("bonus_cat", {"rain": "false", "cattype": belated["cattype"], "suppressed": "true"})
+            return
+
         view = View(timeout=10)
         button = Button(style=discord.ButtonStyle.green, label="Go!")
         view.add_item(button)
-        pings = " ".join([f"<@{catcher[0]}>" for catcher in eligible_catchers])
+        pings = " ".join(
+            [
+                f"<@{catcher[0]}>"
+                for catcher, profile in zip(eligible_catchers, eligible_profiles)
+                if profile.bonus_pings_enabled and not opted_out_of_bonus(profile)
+            ]
+        )
+        pings_line = f"-# {pings}" if pings else ""
 
         if belated["cattype"] == "Real":
             # pre-fetch the trivia question so it's consistent for all players
@@ -2331,7 +2350,7 @@ async def belated_window_task(
             catch_confirm,
             f"""🎁 **BONUS {icon} {belated["cattype"].upper()} CAT!**
 Anyone who cought this cat can play a minigame and potentially **get +3 more!**
--# {pings}""",
+{pings_line}""",
             view=view,
             allowed_mentions=discord.AllowedMentions(users=True),
         )
@@ -5424,6 +5443,62 @@ Global, buy anything from [the store](https://catbot.shop) to unlock.
         else:
             await interaction.response.edit_message(view=view)
 
+    async def bonus_settings(interaction: discord.Interaction) -> None:
+        assert isinstance(person_id, discord.User | discord.Member)
+        if interaction.user.id != person_id.id:
+            await do_funny(interaction)
+            return
+
+        def build_bonus_settings_view() -> LayoutView:
+            select = discord.ui.Select(
+                placeholder="Minimum rarity that will trigger bonuses...",
+                options=[
+                    discord.SelectOption(
+                        label=f"{cattype} or rarer",
+                        emoji=get_emoji(cattype.lower() + "cat"),
+                        value=cattype,
+                        default=cattype == person.bonus_min_rarity,
+                    )
+                    for cattype in cattypes
+                ],
+            )
+
+            async def select_callback(interaction: discord.Interaction) -> None:
+                person.bonus_min_rarity = select.values[0]
+                await person.save()
+                await interaction.response.edit_message(view=build_bonus_settings_view())
+
+            select.callback = select_callback
+
+            ping_button = Button(
+                emoji="🔔" if person.bonus_pings_enabled else "🔕",
+                label=f"Pings {'Enabled' if person.bonus_pings_enabled else 'Disabled'}",
+                style=ButtonStyle.green if person.bonus_pings_enabled else ButtonStyle.red,
+            )
+
+            async def ping_button_callback(interaction: discord.Interaction) -> None:
+                person.bonus_pings_enabled = not person.bonus_pings_enabled
+                await person.save()
+                await interaction.response.edit_message(view=build_bonus_settings_view())
+
+            ping_button.callback = ping_button_callback
+
+            view = LayoutView(timeout=VIEW_TIMEOUT)
+            container = Container(
+                "## Bonus Cat Settings",
+                "Choose the minimum rarity a bonus cat needs to be for you to get its minigame. "
+                "If *everyone* who caught a cat has it below their minimum rarity, the bonus minigame is skipped.",
+                "This has no effect during rains and only affects yourself. "
+                "If you still want to see minigames but disable the pings, use the **Pings** button.",
+                select,
+                ActionRow(ping_button),
+                accent_color=Colors.brown,
+            )
+            view.add_item(container)
+            return view
+
+        await interaction.response.send_message(view=build_bonus_settings_view(), ephemeral=True)
+
     async def render_inventory(interaction: discord.Interaction) -> None:
         assert message.guild is not None
         assert isinstance(person_id, discord.User | discord.Member)
@@ -5442,6 +5517,9 @@ Global, buy anything from [the store](https://catbot.shop) to unlock.
         if person_id == message.user:
             btn = Button(emoji="📝", label="Edit", style=ButtonStyle.blurple)
             btn.callback = edit_profile
+            buttons.append(btn)
+            btn = Button(emoji="⚙️", label="Settings", style=ButtonStyle.blurple)
+            btn.callback = bonus_settings
             buttons.append(btn)
         elif config.REPORT_CHANNEL_ID and ("discordapp" in view_user.image or view_user.custom):
             btn = Button(emoji="⚠️", label="Report")
