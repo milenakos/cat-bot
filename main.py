@@ -419,7 +419,7 @@ async def announce_rain_remaining(channel_id: int, remaining: int) -> None:
     if remaining <= 0 or remaining % 44 != 0:
         return
     try:
-        await bot.get_partial_messageable(channel_id).send(f"‼️ {remaining} CATS REMAINING ‼️")
+        await bot.get_partial_messageable(channel_id).send(f"# ‼️ {remaining} CATS REMAINING ‼️")
     except Exception:
         pass
 
@@ -6960,7 +6960,8 @@ async def battlepass(message: discord.Interaction):
             progress_string = ""
             if misc_quest["progress"] != 1:
                 progress_string = f" ({user.misc_progress}/{misc_quest['progress']})"
-            description = f"{get_emoji(misc_quest['emoji'])} {misc_quest['title']}{progress_string} - {user.misc_reward} XP"
+            title = re.sub(r"/(\w+)", lambda m: get_command_mention(m.group(1).lower()), misc_quest["title"])
+            description = f"{get_emoji(misc_quest['emoji'])} {title}{progress_string} - {user.misc_reward} XP"
         embed.add_item(TextDisplay(description))
 
         embed.add_item(Separator())
