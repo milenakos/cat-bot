@@ -492,6 +492,8 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
     if global_user.tutorial_state < 10:
         # tutorial
         nav_view_data.append({"emoji": "❓", "callback": tutorial.callback, "style": ButtonStyle.green, "custom_id": "nav:tutorial"})
+    elif not profile.read_wrapped:
+        nav_view_data.append({"emoji": "♻️", "label": "2026 Wrapped", "callback": wrapped.callback, "style": ButtonStyle.red, "custom_id": "nav:wrapped"})
     elif len(data.news_list) > len(global_user.news_state.strip()) or global_user.news_state.strip()[last_active_article] == "0":
         # unread news
         nav_view_data.append({"emoji": "❗", "callback": news.callback, "style": ButtonStyle.green, "custom_id": "nav:news"})
@@ -614,6 +616,7 @@ def register_persistent_rows() -> None:
         ("nav:achievements", achievements.callback),
         ("nav:minigames", minigames),
         ("nav:tutorial", tutorial.callback),
+        ("nav:wrapped", wrapped.callback),
         ("nav:news", news.callback),
         ("nav:premium", premium),
         ("mini:casino", casino.callback),
