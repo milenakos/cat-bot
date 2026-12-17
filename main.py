@@ -5171,13 +5171,34 @@ async def wrapped(message: discord.Interaction):
     assert message.guild is not None
     profile = await Profile.get_or_create(guild_id=message.guild.id, user_id=message.user.id)
     wrapped_profile = await WrappedProfile.get_or_none(id=profile.id)
+    profile_stats = {
+        "total_cats": sum(profile[f"cat_{cat}"] for cat in cattypes),
+        "total_catches": profile.total_catches,
+        "perfection_count": profile.perfection_count,
+        "rain_minutes_started": profile.rain_minutes_started,
+        "cats_gifted": profile.cats_gifted,
+        "cats_traded": profile.cats_traded,
+        "packs_opened": profile.packs_opened,
+        "pack_upgrades": profile.pack_upgrades,
+        **{f"cat_{cat}": profile[f"cat_{cat}"] for cat in cattypes},
+    }
     if not wrapped_profile:
-        wrapped_profile = await WrappedProfile.create(id=profile.id, guild_id=message.guild.id, user_id=message.user.id)
+        wrapped_profile = await WrappedProfile.create(
+            id=profile.id,
+            guild_id=message.guild.id,
+            user_id=message.user.id,
+            **profile_stats,
+        )
         opener = "Your first year with Cat Bot!"
-    elif profile.new_user:
-        opener = "Yet Another Cat Bot year!"
     else:
-        opener = "Thanks for still sticking around!"
+        if wrapped_profile.total_catches == 0:
+            for field, value in profile_stats.items():
+                wrapped_profile[field] = value
+            await wrapped_profile.save()
+        if profile.new_user:
+            opener = "Yet Another Cat Bot year!"
+        else:
+            opener = "Thanks for still sticking around!"
 
     top_badge = False
 
@@ -5339,8 +5360,11 @@ async def wrapped(message: discord.Interaction):
         if not valentine:
             valentine_string = "No valentine picked.\nSo lonely!"
         else:
-            valentine_wrapped = await WrappedProfile.get_or_create(guild_id=profile.guild_id, user_id=valentine)
-            valentine_string = f"Your Valentine: <@{valentine}>\nThey caught **{valentine_wrapped.total_catches:,}** cats this year."
+            valentine_wrapped = await WrappedProfile.get_or_none(guild_id=profile.guild_id, user_id=valentine)
+            if valentine_wrapped:
+                valentine_string = f"Your Valentine: <@{valentine}>\nThey caught **{valentine_wrapped.total_catches:,}** cats this year."
+            else:
+                valentine_string = f"Your Valentine: <@{valentine}>\nThey didn't catch any cats this year."
 
         edit_components: list[discord.ui.Item] = [
             TextDisplay(i)
