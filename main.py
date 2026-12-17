@@ -5235,7 +5235,10 @@ async def wrapped(message: discord.Interaction):
 
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(container)
-        await interaction.response.edit_message(view=view)
+        if interaction.response.is_done():
+            await interaction.edit_original_response(view=view)
+        else:
+            await interaction.response.edit_message(view=view)
         for i in edit_components:
             await asyncio.sleep(3)
             container.add_item(i)
