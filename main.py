@@ -5225,10 +5225,10 @@ async def wrapped(message: discord.Interaction):
             TextDisplay(i)
             for i in [
                 "Let's start with some quick numbers. In 2026, here is what you got up to:",
-                f"### {wrapped_profile.total_cats:,}\ncats gained\n{top_total_cats}",
-                f"### {wrapped_profile.total_catches:,}\ncatches done\n{top_total_catches}",
-                f"### {wrapped_profile.packs_opened:,}\npacks opened\n{top_packs_opened}",
-                f"### {wrapped_profile.perfection_count:,}\npurrfect catches\n{top_perfection}",
+                f"### {get_emoji('nicecat')} {wrapped_profile.total_cats:,}\ncats gained\n{top_total_cats}",
+                f"### {get_emoji('staring_cat')} {wrapped_profile.total_catches:,}\ncatches done\n{top_total_catches}",
+                f"### {get_emoji('goldpack')} {wrapped_profile.packs_opened:,}\npacks opened\n{top_packs_opened}",
+                f"### ✨ {wrapped_profile.perfection_count:,}\npurrfect catches\n{top_perfection}",
             ]
         ]
 
@@ -5304,9 +5304,9 @@ async def wrapped(message: discord.Interaction):
             filename="xp_graph.png",
         )
         edit_components: list[discord.ui.Item] = [
-            TextDisplay(f"### {total_xp:,} XP gained\nQuite a big number."),
-            TextDisplay(f"### {levels_complete:,} levels complete\nThat's {levels_complete - seasons_complete:,} packs."),
-            TextDisplay(f"### {best_month} was your best month\nWith {season_xp[best_season]:,} XP."),
+            TextDisplay(f"### 🧮 {total_xp:,} XP gained\nQuite a big number."),
+            TextDisplay(f"### ⬆️ {levels_complete:,} levels complete\nThat's {levels_complete - seasons_complete:,} packs."),
+            TextDisplay(f"### 🗓️ {best_month} was your best month\nWith {season_xp[best_season]:,} XP."),
             discord.ui.MediaGallery(discord.MediaGalleryItem(graph_file)),
         ]
 
@@ -5422,10 +5422,10 @@ async def wrapped(message: discord.Interaction):
             TextDisplay(i)
             for i in [
                 "Throwing more numbers at you!",
-                f"### {wrapped_profile.cats_gifted:,}\ncats gifted\n{top_cats_gifted}",
-                f"### {wrapped_profile.cats_traded:,}\ncats traded\n{top_cats_traded}",
-                f"### {wrapped_profile.pack_upgrades:,}\npack upgrades\n{top_pack_upgrades}",
-                f"### {wrapped_profile.rain_minutes_started:,}m\nrain started\n{top_rain_minutes_started}",
+                f"### 🎁 {wrapped_profile.cats_gifted:,}\ncats gifted\n{top_cats_gifted}",
+                f"### 💱 {wrapped_profile.cats_traded:,}\ncats traded\n{top_cats_traded}",
+                f"### 📈 {wrapped_profile.pack_upgrades:,}\npack upgrades\n{top_pack_upgrades}",
+                f"### ☔ {wrapped_profile.rain_minutes_started:,}m\nrain started\n{top_rain_minutes_started}",
             ]
         ]
 
@@ -5457,15 +5457,15 @@ async def wrapped(message: discord.Interaction):
             TextDisplay(i)
             for i in [
                 "### Your Server",
-                f"- **{server_catches:,}** catches",
-                f"- **{server_cats:,}** cats obtained",
-                f"- **{server_packs:,}** packs opened",
-                f"- **{server_trades:,}** cats traded",
+                f"- {get_emoji('staring_cat')} **{server_catches:,}** catches",
+                f"- {get_emoji('nicecat')} **{server_cats:,}** cats obtained",
+                f"- {get_emoji('goldpack')} **{server_packs:,}** packs opened",
+                f"- 💱 **{server_trades:,}** cats traded",
                 "### Cat Bot Globally",
-                "- **230,000** new servers",
-                "- **1,900,000** new users",
-                "- **40,500,000** catches",
-                "- **2,400,000** pack opens",
+                "- 💻 **230,000** new servers",
+                "- 👋 **1,900,000** new users",
+                f"- {get_emoji('insane')} **40,500,000** catches",
+                f"- {get_emoji('celestialpack')} **2,400,000** pack opens",
             ]
         ]
 
@@ -12915,12 +12915,12 @@ async def wrapped_embed(request: web.Request) -> web.Response:
         f"## {user_emo}{u}",
         "Cat Bot Wrapped 2026",
         "===",
-        f"### **{wrapped_profile.total_cats:,}** cats gained",
-        f"### **{wrapped_profile.total_catches:,}** catches done",
-        f"### **{wrapped_profile.packs_opened:,}** packs opened",
+        f"### {get_emoji('nicecat')} **{wrapped_profile.total_cats:,}** cats gained",
+        f"### {get_emoji('staring_cat')} **{wrapped_profile.total_catches:,}** catches done",
+        f"### {get_emoji('goldpack')} **{wrapped_profile.packs_opened:,}** packs opened",
         f"### **{best_cat_emoji} {best_cat}** - fav cat",
-        f"### **{best_month}** - best month",
-        f"### **{total_xp}** XP earned",
+        f"### 🗓️ **{best_month}** - best month",
+        f"### {get_emoji('insane')} **{total_xp}** XP earned",
         "===",
         f"See yours using {get_command_mention('wrapped')}",
         accent_color=discord.Colour.from_str(user.color) if user.color else Colors.brown,
