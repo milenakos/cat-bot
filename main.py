@@ -5171,7 +5171,7 @@ async def wrapped(message: discord.Interaction):
     assert message.guild is not None
     profile = await Profile.get_or_create(guild_id=message.guild.id, user_id=message.user.id)
     wrapped_profile = await WrappedProfile.get_or_none(id=profile.id)
-    profile_stats = {
+    profile_stats: dict = {
         "total_cats": sum(profile[f"cat_{cat}"] for cat in cattypes),
         "total_catches": profile.total_catches,
         "perfection_count": profile.perfection_count,
