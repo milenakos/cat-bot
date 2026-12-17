@@ -5303,15 +5303,14 @@ async def wrapped(message: discord.Interaction):
         edit_components: list[discord.ui.Item] = [
             TextDisplay(f"### {total_xp:,} XP gained\nQuite a big number."),
             TextDisplay(f"### {levels_complete:,} levels complete\nThat's {levels_complete - seasons_complete:,} packs."),
-            discord.ui.MediaGallery(discord.MediaGalleryItem(graph_file)),
             TextDisplay(f"### {best_month} was your best month\nWith {season_xp[best_season]:,} XP."),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(graph_file)),
         ]
 
         button = Button(label="Continue", style=ButtonStyle.blurple)
         button.callback = page_three
         edit_components.append(ActionRow(button))
 
-        show_graph = False
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(container)
         await interaction.response.edit_message(view=view)
@@ -5319,8 +5318,6 @@ async def wrapped(message: discord.Interaction):
             await asyncio.sleep(3)
             container.add_item(i)
             if isinstance(i, discord.ui.MediaGallery):
-                show_graph = True
-            if show_graph:
                 await interaction.edit_original_response(view=view, attachments=[graph_file])
             else:
                 await interaction.edit_original_response(view=view)
@@ -5346,7 +5343,7 @@ async def wrapped(message: discord.Interaction):
             TextDisplay(i)
             for i in [
                 "You've had some amazing performances in Cat Bot events this year!",
-                f"-# October\n### 👻 {profile.ghosts_caught:,} ghost cats caught\nVery spooky!\n{await top_perc('ghosts_caught')}",
+                f"-# October\n### 👻 {profile.ghosts_caught:,} ghost cats caught\nVery spooky!",
                 f"-# April\n### {get_emoji('birthdaypack')} {birthday_packs} Birthday Packs obtained\nHappy birthday, {get_emoji('b_gremlincat')}!",
                 f"-# February\n### 💞 {valentine_string}",
             ]
