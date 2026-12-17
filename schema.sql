@@ -365,7 +365,8 @@ CREATE TABLE public.profile (
     ghost_fast boolean DEFAULT false,
     ghost_fine boolean DEFAULT false,
     ghost_rare boolean DEFAULT false,
-    aura_tutorial_seen boolean DEFAULT false
+    aura_tutorial_seen boolean DEFAULT false,
+    read_wrapped boolean DEFAULT false
 );
 
 ALTER TABLE public.profile OWNER TO cat_bot;
@@ -441,7 +442,8 @@ CREATE TABLE public."user" (
     tutorial_state smallint DEFAULT 0,
     snake_dms boolean DEFAULT true,
     last_inventory_view bigint DEFAULT 0,
-    premium_welcome_seen boolean DEFAULT false
+    premium_welcome_seen boolean DEFAULT false,
+    top_percent_badge boolean DEFAULT false
 );
 
 ALTER TABLE public."user" OWNER TO cat_bot;

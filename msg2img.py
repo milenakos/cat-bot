@@ -411,3 +411,27 @@ def msg2img(message: discord.Message, member: discord.User | discord.Member) -> 
         canvas.save(buf, "PNG")
         buf.seek(0)
         return discord.File(fp=buf, filename="catch.png")
+
+
+def bar_graph(values: list[int], labels: list[str] | None = None, color: str = "#6E593C") -> io.BytesIO:
+    width, height, gap = 800, 450, 12
+    bar_width = (width - gap * (len(values) - 1)) // len(values)
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    max_value = max(values, default=0) or 1
+    font = body_fonts["bold"]
+    for i, value in enumerate(values):
+        bar_height = max(2, round(value / max_value * height))
+        x = i * (bar_width + gap)
+        draw.rectangle((x, height - bar_height, x + bar_width - 1, height - 1), fill=color)
+        if labels:
+            label = labels[i]
+            left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
+            text_height = bottom - top
+            text_x = x + (bar_width - (right - left)) // 2 - left
+            text_y = height - text_height - 10
+            draw.text((text_x, text_y), label, font=font, fill=COLOR_TIMESTAMP)
+    buf = io.BytesIO()
+    image.save(buf, "PNG")
+    buf.seek(0)
+    return buf

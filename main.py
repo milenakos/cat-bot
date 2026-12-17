@@ -55,7 +55,7 @@ from PIL import Image
 import config
 import msg2img
 from catpg import RawSQL, _get_pool, transaction
-from database import Channel, Prism, Profile, Reminder, Restore, Server, Snake, User
+from database import Channel, Prism, Profile, Reminder, Restore, Server, Snake, User, WrappedProfile
 
 logger = logging.getLogger()
 
@@ -5161,6 +5161,358 @@ async def gen_inventory(
     bot.loop.create_task(user.save())
 
     return embedVar, give_achs
+
+
+@bot.tree.command(description="Your 2026 Cat Bot Wrapped™. no idc spotify already trademarked that.")
+async def wrapped(message: discord.Interaction):
+    assert message.guild is not None
+    profile = await Profile.get_or_create(guild_id=message.guild.id, user_id=message.user.id)
+    wrapped_profile = await WrappedProfile.get_or_none(id=profile.id)
+    if not wrapped_profile:
+        wrapped_profile = await WrappedProfile.get_or_create(id=profile.id, guild_id=message.guild.id, user_id=message.user.id)
+        opener = "Your first year with Cat Bot!"
+    elif profile.new_user:
+        opener = "Yet Another Cat Bot year!"
+    else:
+        opener = "Thanks for still sticking around!"
+
+    top_badge = False
+
+    def pretty_round(x: float) -> str:
+        if x == 0:
+            return "0"
+        places = max(0, -math.floor(math.log10(abs(x))))
+        return f"{x:.{places}f}"
+
+    async def top_perc_raw(stat: str) -> str:
+        nonlocal top_badge
+        result = await _get_pool().fetchval(
+            f"""SELECT COALESCE(
+                100.0 * COUNT(*) FILTER (WHERE "{stat}" > $1)
+                / NULLIF(COUNT(*) FILTER (WHERE "{stat}" > 0), 0),
+                0
+            ) AS top_percent
+            FROM wrappedprofile""",
+            wrapped_profile[stat],
+        )
+        result = pretty_round(result)
+        if float(result) <= 0.01 and not top_badge:
+            top_badge = True
+            user = await User.get_or_create(user_id=message.user.id)
+            user.top_percent_badge = True
+            await user.save()
+        return result
+
+    async def top_perc(stat: str) -> str:
+        return f"-# top {await top_perc_raw(stat)}%"
+
+    async def page_one(interaction: discord.Interaction):
+        container = Container(
+            f"## {opener}",
+            accent_color=Colors.orange,
+        )
+
+        top_total_cats, top_total_catches, top_packs_opened, top_perfection = await asyncio.gather(
+            top_perc("total_cats"),
+            top_perc("total_catches"),
+            top_perc("packs_opened"),
+            top_perc("perfection_count"),
+        )
+        edit_components: list[discord.ui.Item] = [
+            TextDisplay(i)
+            for i in [
+                "Let's start with some quick numbers. In 2026, here is what you got up to:",
+                f"### {wrapped_profile.total_cats:,}\ncats gained\n{top_total_cats}",
+                f"### {wrapped_profile.total_catches:,}\ncatches done\n{top_total_catches}",
+                f"### {wrapped_profile.packs_opened:,}\npacks opened\n{top_packs_opened}",
+                f"### {wrapped_profile.perfection_count:,}\npurrfect catches\n{top_perfection}",
+            ]
+        ]
+
+        button = Button(label="Continue", style=ButtonStyle.blurple)
+        button.callback = page_two
+        edit_components.append(ActionRow(button))
+
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+        await interaction.response.edit_message(view=view)
+        for i in edit_components:
+            await asyncio.sleep(3)
+            container.add_item(i)
+            await interaction.edit_original_response(view=view)
+
+    async def page_two(interaction: discord.Interaction):
+        container = Container(
+            "## The Cattlepass:tm:",
+            accent_color=Colors.green,
+        )
+
+        total_xp = 0
+        levels_complete = 0
+        seasons_complete = 0
+        season_xp = [0] * 12
+        for season in profile.bp_history.split(";"):
+            if not season:
+                break
+            season_num, season_lvl, season_progress = map(int, season.split(","))
+            if season_num < 13:
+                continue
+            levels = config.battle["seasons"].get(str(season_num))
+            if levels is None:
+                continue
+            levels_complete += season_lvl
+            season_xp_earned = season_progress
+            if season_lvl > 30:
+                seasons_complete += 1
+                extra_xp = 1500 if season_num <= 18 else 2000
+                season_xp_earned += extra_xp * (season_lvl - 31)
+            for num, level in enumerate(levels):
+                if num >= season_lvl:
+                    break
+                season_xp_earned += level["xp"]
+            total_xp += season_xp_earned
+            if 13 <= season_num <= 24:
+                season_xp[season_num - 13] += season_xp_earned
+        if profile.season != 0:
+            levels = config.battle["seasons"].get(str(profile.season))
+            if levels is not None:
+                levels_complete += profile.battlepass
+                season_xp_earned = profile.progress
+                if profile.battlepass > 30:
+                    seasons_complete += 1
+                    extra_xp = 1500 if profile.season <= 18 else 2000
+                    season_xp_earned += extra_xp * (profile.battlepass - 31)
+                for num, level in enumerate(levels):
+                    if num >= profile.battlepass:
+                        break
+                    season_xp_earned += level["xp"]
+                total_xp += season_xp_earned
+                if 13 <= profile.season <= 24:
+                    season_xp[profile.season - 13] += season_xp_earned
+        best_season = max(range(12), key=season_xp.__getitem__)
+        months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+        best_month = months[best_season]
+
+        graph_file = discord.File(
+            msg2img.bar_graph(season_xp, list("JFMAMJJASOND")),
+            filename="xp_graph.png",
+        )
+        edit_components: list[discord.ui.Item] = [
+            TextDisplay(f"### {total_xp:,} XP gained\nQuite a big number."),
+            TextDisplay(f"### {levels_complete:,} levels complete\nThat's {levels_complete - seasons_complete:,} packs."),
+            discord.ui.MediaGallery(discord.MediaGalleryItem(graph_file)),
+            TextDisplay(f"### {best_month} was your best month\nWith {season_xp[best_season]:,} XP."),
+        ]
+
+        button = Button(label="Continue", style=ButtonStyle.blurple)
+        button.callback = page_three
+        edit_components.append(ActionRow(button))
+
+        show_graph = False
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+        await interaction.response.edit_message(view=view)
+        for i in edit_components:
+            await asyncio.sleep(3)
+            container.add_item(i)
+            if isinstance(i, discord.ui.MediaGallery):
+                show_graph = True
+            if show_graph:
+                await interaction.edit_original_response(view=view, attachments=[graph_file])
+            else:
+                await interaction.edit_original_response(view=view)
+
+    async def page_three(interaction: discord.Interaction):
+        container = Container(
+            "## Events!",
+            accent_color=Colors.yellow,
+        )
+
+        birthday_packs = profile.birthday_rain_progress
+        if birthday_packs == 10:
+            birthday_packs = "10+"
+
+        valentine = profile.valentine_user
+        if not valentine:
+            valentine_string = "No valentine picked.\nSo lonely!"
+        else:
+            valentine_wrapped = await WrappedProfile.get_or_create(guild_id=profile.guild_id, user_id=valentine)
+            valentine_string = f"Your Valentine: <@{valentine}>\nThey caught **{valentine_wrapped.total_catches:,}** cats this year."
+
+        edit_components: list[discord.ui.Item] = [
+            TextDisplay(i)
+            for i in [
+                "You've had some amazing performances in Cat Bot events this year!",
+                f"-# October\n### 👻 {profile.ghosts_caught:,} ghost cats caught\nVery spooky!\n{await top_perc('ghosts_caught')}",
+                f"-# April\n### {get_emoji('birthdaypack')} {birthday_packs} Birthday Packs obtained\nHappy birthday, {get_emoji('b_gremlincat')}!",
+                f"-# February\n### 💞 {valentine_string}",
+            ]
+        ]
+
+        button = Button(label="Continue", style=ButtonStyle.blurple)
+        button.callback = page_four
+        edit_components.append(ActionRow(button))
+
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+        await interaction.response.edit_message(view=view, attachments=[])
+        for i in edit_components:
+            await asyncio.sleep(3)
+            container.add_item(i)
+            await interaction.edit_original_response(view=view)
+
+    async def page_four(interaction: discord.Interaction):
+        container = Container(
+            "## Your Fav Cat",
+            accent_color=Colors.maroon,
+        )
+
+        best_cat = max(cattypes, key=lambda cat: wrapped_profile[f"cat_{cat}"] * CAT_VALUES[cat])
+        best_cat_emoji = get_emoji(f"{best_cat.lower()}cat")
+
+        contents = [
+            f"# {get_emoji('mysteryfinecat')}",
+            f"# {get_emoji('mysterycat')}",
+            f"# {get_emoji('mysteryfinecat')}",
+            f"# {get_emoji('mysterycat')}",
+            f"# {get_emoji('mysteryfinecat')}",
+        ]
+        emoji_display = TextDisplay(f"# {get_emoji('mysterycat')}")
+        container.add_item(emoji_display)
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+
+        await interaction.response.edit_message(view=view)
+        for num, i in enumerate(contents):
+            await asyncio.sleep((num + 1) ** 2 * 0.1)
+            emoji_display.content = i
+            await interaction.edit_original_response(view=view)
+
+        emoji_display.content = f"# {best_cat_emoji}"
+        container.add_item(TextDisplay(f"## {best_cat}"))
+        await interaction.edit_original_response(view=view)
+        await asyncio.sleep(3)
+
+        best_perc = await top_perc_raw(f"cat_{best_cat}")
+        container.add_item(TextDisplay(f"You are in the top **{best_perc}%** of {best_cat} fans."))
+        await interaction.edit_original_response(view=view)
+        await asyncio.sleep(3)
+
+        button = Button(label="Continue", style=ButtonStyle.blurple)
+        button.callback = page_five
+        container.add_item(ActionRow(button))
+        await interaction.edit_original_response(view=view)
+
+    async def page_five(interaction: discord.Interaction):
+        container = Container(
+            "## More Stats",
+            accent_color=Colors.gray,
+        )
+
+        top_cats_gifted, top_cats_traded, top_pack_upgrades, top_rain_minutes_started = await asyncio.gather(
+            top_perc("cats_gifted"),
+            top_perc("cats_traded"),
+            top_perc("pack_upgrades"),
+            top_perc("rain_minutes_started"),
+        )
+        edit_components: list[discord.ui.Item] = [
+            TextDisplay(i)
+            for i in [
+                "Throwing more numbers at you!",
+                f"### {wrapped_profile.cats_gifted:,}\ncats gifted\n{top_cats_gifted}",
+                f"### {wrapped_profile.cats_traded:,}\ncats traded\n{top_cats_traded}",
+                f"### {wrapped_profile.pack_upgrades:,}\npack upgrades\n{top_pack_upgrades}",
+                f"### {wrapped_profile.rain_minutes_started:,}m\nrain started\n{top_rain_minutes_started}",
+            ]
+        ]
+
+        button = Button(label="Continue", style=ButtonStyle.blurple)
+        button.callback = page_six
+        edit_components.append(ActionRow(button))
+
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+        await interaction.response.edit_message(view=view)
+        for i in edit_components:
+            await asyncio.sleep(1)
+            container.add_item(i)
+            await interaction.edit_original_response(view=view)
+
+    async def page_six(interaction: discord.Interaction):
+        container = Container(
+            "## Global Stats",
+            accent_color=Colors.brown,
+        )
+
+        server_catches, server_cats, server_packs, server_trades = await asyncio.gather(
+            WrappedProfile.sum("total_catches", "guild_id = $1", profile.guild_id),
+            WrappedProfile.sum("total_cats", "guild_id = $1", profile.guild_id),
+            WrappedProfile.sum("packs_opened", "guild_id = $1", profile.guild_id),
+            WrappedProfile.sum("cats_traded", "guild_id = $1", profile.guild_id),
+        )
+        edit_components: list[discord.ui.Item] = [
+            TextDisplay(i)
+            for i in [
+                "### Your Server",
+                f"- **{server_catches:,}** catches",
+                f"- **{server_cats:,}** cats obtained",
+                f"- **{server_packs:,}** packs opened",
+                f"- **{server_trades:,}** cats traded",
+                "### Cat Bot Globally",
+                "- **230,000** new servers",
+                "- **1,900,000** new users",
+                "- **40,500,000** catches",
+                "- **2,400,000** pack opens",
+            ]
+        ]
+
+        button = Button(label="Continue", style=ButtonStyle.blurple)
+        button.callback = page_final
+        edit_components.append(ActionRow(button))
+
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+        await interaction.response.edit_message(view=view)
+        for i in edit_components:
+            await asyncio.sleep(0.5)
+            container.add_item(i)
+            await interaction.edit_original_response(view=view)
+
+    async def page_final(interaction: discord.Interaction):
+        container = Container(
+            "## And that's that!",
+            accent_color=Colors.black,
+        )
+
+        edit_components: list[discord.ui.Item] = [
+            TextDisplay(i)
+            for i in [
+                "Use this link to share your Cat Bot Wrapped:",
+                f"## <https://catbot.link/wrapped/{wrapped_profile.id}>",
+                f"You can view your Wrapped again using {get_command_mention('wrapped')} or the button below.",
+            ]
+        ]
+
+        button = Button(label="Restart", style=ButtonStyle.blurple)
+        button.callback = page_one
+        edit_components.append(ActionRow(button))
+
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(container)
+        await interaction.response.edit_message(view=view)
+        for i in edit_components:
+            await asyncio.sleep(1.5)
+            container.add_item(i)
+            await interaction.edit_original_response(view=view)
+
+        await profile.refresh_from_db()
+        profile.read_wrapped = True
+        await profile.save()
+
+    view = LayoutView(timeout=1)
+    view.add_item(TextDisplay("Loading..."))
+    await message.response.send_message(view=view, ephemeral=True)
+    await page_one(message)
 
 
 @bot.tree.command(description="View your inventory")
@@ -12500,6 +12852,81 @@ async def profile_embed(request: web.Request) -> web.Response:
     return web.json_response({"component": view.to_components()[0]})
 
 
+async def wrapped_embed(request: web.Request) -> web.Response:
+    try:
+        profile_id = int(request.match_info["profile_id"])
+        wrapped_profile = await WrappedProfile.get_or_none(id=profile_id)
+        profile = await Profile.get_or_none(id=profile_id)
+        if not profile or not wrapped_profile or not profile.read_wrapped:
+            raise ValueError
+        u = await bot.fetch_user(profile.user_id)
+        user = await User.get_or_create(user_id=profile.user_id)
+    except Exception:
+        return web.Response(text="Invalid user ID", status=400)
+
+    best_cat = max(cattypes, key=lambda cat: wrapped_profile[f"cat_{cat}"] * CAT_VALUES[cat])
+    best_cat_emoji = get_emoji(f"{best_cat.lower()}cat")
+
+    total_xp = 0
+    season_xp = [0] * 12
+    for season in profile.bp_history.split(";"):
+        if not season:
+            break
+        season_num, season_lvl, season_progress = map(int, season.split(","))
+        if season_num < 13:
+            continue
+        levels = config.battle["seasons"].get(str(season_num))
+        if levels is None:
+            continue
+        season_xp_earned = season_progress
+        if season_lvl > 30:
+            extra_xp = 1500 if season_num <= 18 else 2000
+            season_xp_earned += extra_xp * (season_lvl - 31)
+        for num, level in enumerate(levels):
+            if num >= season_lvl:
+                break
+            season_xp_earned += level["xp"]
+        total_xp += season_xp_earned
+        if 13 <= season_num <= 24:
+            season_xp[season_num - 13] += season_xp_earned
+    if profile.season != 0:
+        levels = config.battle["seasons"].get(str(profile.season))
+        if levels is not None:
+            season_xp_earned = profile.progress
+            if profile.battlepass > 30:
+                extra_xp = 1500 if profile.season <= 18 else 2000
+                season_xp_earned += extra_xp * (profile.battlepass - 31)
+            for num, level in enumerate(levels):
+                if num >= profile.battlepass:
+                    break
+                season_xp_earned += level["xp"]
+            total_xp += season_xp_earned
+            if 13 <= profile.season <= 24:
+                season_xp[profile.season - 13] += season_xp_earned
+    best_season = max(range(12), key=season_xp.__getitem__)
+    months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    best_month = months[best_season]
+
+    user_emo = (user.emoji + " ") if user.emoji else ""
+    embed = Container(
+        f"## {user_emo}{u}",
+        "Cat Bot Wrapped 2026",
+        "===",
+        f"### **{wrapped_profile.total_cats:,}** cats gained",
+        f"### **{wrapped_profile.total_catches:,}** catches done",
+        f"### **{wrapped_profile.packs_opened:,}** packs opened",
+        f"### **{best_cat_emoji} {best_cat}** - fav cat",
+        f"### **{best_month}** - best month",
+        f"### **{total_xp}** XP earned",
+        "===",
+        f"See yours using {get_command_mention('wrapped')}",
+        accent_color=discord.Colour.from_str(user.color) if user.color else Colors.brown,
+    )
+    view = LayoutView(timeout=1)
+    view.add_item(embed)
+    return web.json_response({"component": view.to_components()[0]})
+
+
 async def profile_wrapper(request: web.Request) -> web.Response:
     user_agent = request.headers.get("User-Agent", "")
     if "Discordbot" not in user_agent:
@@ -12512,6 +12939,25 @@ async def profile_wrapper(request: web.Request) -> web.Response:
         rel="discord:component-embed"
         type="application/json"
         href="https://catbot.link/profile/{profile_id}.json"
+      ></head>
+    </html>
+    """
+
+    return web.Response(text=html, content_type="text/html")
+
+
+async def wrapped_wrapper(request: web.Request) -> web.Response:
+    user_agent = request.headers.get("User-Agent", "")
+    if "Discordbot" not in user_agent:
+        raise web.HTTPMovedPermanently("/")
+
+    profile_id = request.match_info["profile_id"]
+    html = f"""
+    <html>
+      <head><link
+        rel="discord:component-embed"
+        type="application/json"
+        href="https://catbot.link/w/{profile_id}.json"
       ></head>
     </html>
     """
@@ -12668,6 +13114,8 @@ async def setup(bot2: commands.AutoShardedBot) -> None:
                 web.get("/supporter", check_supporter),
                 web.post("/bakegg", bake_gg_reward),
                 web.get("/{profile_id}", profile_wrapper),
+                web.get("/wrapped/{profile_id}", wrapped_wrapper),
+                web.get("/w/{profile_id}.json", wrapped_embed),
                 web.get("/profile/{profile_id}.json", profile_embed),
                 web.post("/hook", discord_webhook),
             ]

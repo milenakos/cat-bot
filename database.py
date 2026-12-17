@@ -356,6 +356,7 @@ class Profile(catpg.Model):
     ghost_fine: bool
     ghost_rare: bool
     aura_tutorial_seen: bool
+    read_wrapped: bool
 
 
 Profile.__annotations__.update({"4k": bool, "8k": bool, "???": bool})
@@ -401,6 +402,7 @@ class User(catpg.Model):
     snake_dms: bool
     last_inventory_view: int
     premium_welcome_seen: bool
+    top_percent_badge: bool
 
 
 class Channel(catpg.Model):
@@ -469,3 +471,41 @@ class Snake(catpg.Model):
     votes_right: int
     votes_up: int
     votes_down: int
+
+
+class WrappedProfile(catpg.Model):
+    id: int
+    user_id: int
+    guild_id: int
+
+    # everything below is diffs from dec 17th and a jan 29th backup
+    total_cats: int
+    cat_Fine: int
+    cat_Nice: int
+    cat_Good: int
+    cat_Rare: int
+    cat_Wild: int
+    cat_Gremlin: int
+    cat_Epic: int
+    cat_Sus: int
+    cat_Brave: int
+    cat_Rickroll: int
+    cat_Reverse: int
+    cat_Superior: int
+    cat_Trash: int
+    cat_Legendary: int
+    cat_Mythic: int
+    cat_8bit: int
+    cat_Corrupt: int
+    cat_Professor: int
+    cat_Divine: int
+    cat_Real: int
+    cat_Ultimate: int
+    cat_eGirl: int
+    total_catches: int
+    perfection_count: int
+    rain_minutes_started: int
+    cats_gifted: int
+    cats_traded: int
+    packs_opened: int
+    pack_upgrades: int
