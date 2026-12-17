@@ -12944,7 +12944,7 @@ async def wrapped_embed(request: web.Request) -> web.Response:
         f"### {get_emoji('goldpack')} **{wrapped_profile.packs_opened:,}** packs opened",
         f"### **{best_cat_emoji} {best_cat}** - fav cat",
         f"### 🗓️ **{best_month}** - best month",
-        f"### {get_emoji('insane')} **{total_xp}** XP earned",
+        f"### {get_emoji('insane')} **{total_xp:,}** XP earned",
         "===",
         f"See yours using {get_command_mention('wrapped')}",
         accent_color=discord.Colour.from_str(user.color) if user.color else Colors.brown,
