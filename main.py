@@ -5172,9 +5172,7 @@ async def wrapped(message: discord.Interaction):
     profile = await Profile.get_or_create(guild_id=message.guild.id, user_id=message.user.id)
     wrapped_profile = await WrappedProfile.get_or_none(id=profile.id)
     if not wrapped_profile:
-        wrapped_profile = await WrappedProfile.get_or_create(guild_id=message.guild.id, user_id=message.user.id)
-        wrapped_profile.id = profile.id
-        await wrapped_profile.save()
+        wrapped_profile = await WrappedProfile.create(id=profile.id, guild_id=message.guild.id, user_id=message.user.id)
         opener = "Your first year with Cat Bot!"
     elif profile.new_user:
         opener = "Yet Another Cat Bot year!"
