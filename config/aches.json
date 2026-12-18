@@ -79,7 +79,6 @@
   "snaker": {"title": "Snaker", "description": "you feel like eating apples", "difficulty": 1, "parent": "Minigames"},
   "ttt_win": {"title": "Pro Tic-Tac-Toer", "description": "win a game of tic tac toe", "difficulty": 3, "parent": "Minigames"},
 
-  "news": {"title": "That's quite new", "description": "read the news", "difficulty": 1, "parent": "Commands"},
   "4k": {"title": "Cought in 4k", "description": "catch someone in 4k", "difficulty": 1, "parent": "Commands"},
     "8k": {"title": "Cought in 8k", "description": "catchception!", "difficulty": 2, "parent": "4k"},
     "not_like_that": {"title": "Not like that...", "description": "catch the cat the wrong way", "difficulty": 2, "parent": "4k"},
@@ -137,5 +136,6 @@
   "catgpt": {"title": "Make No Mistakes", "description": "ask /catgpt a question", "difficulty": 1, "parent": "Museum"},
   "randomizer": {"title": "Randomizer", "description": "look at a random cat", "difficulty": 1, "parent": "Museum"},
   "randomizer2": {"title": "Randomizer, Again", "description": "use /randomizer to travel around the world", "difficulty": 1, "parent": "Museum"},
-  "cathub": {"title": "CatHub", "description": "visit /hub", "difficulty": 1, "parent": "Museum"}
+  "cathub": {"title": "CatHub", "description": "visit /hub", "difficulty": 1, "parent": "Museum"},
+  "news": {"title": "That's quite new", "description": "read the news", "difficulty": 1, "parent": "Museum"}
 }
