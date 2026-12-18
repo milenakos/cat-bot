@@ -29,8 +29,7 @@ CREATE TABLE public.channel (
     forcespawned boolean DEFAULT false,
     cattype character varying(20) DEFAULT ''::character varying,
     cat_rains bigint DEFAULT 0,
-    rain_should_end bigint DEFAULT 0,
-    is_ghost boolean DEFAULT false
+    rain_should_end bigint DEFAULT 0
 );
 
 ALTER TABLE public.channel OWNER TO cat_bot;
@@ -203,7 +202,6 @@ CREATE TABLE public.profile (
     cat_rain boolean DEFAULT false,
     mafia_win boolean DEFAULT false,
     thanksforplaying boolean DEFAULT false,
-    prisms_unlocked boolean DEFAULT false,
     boosted boolean DEFAULT false,
     news boolean DEFAULT false,
     reminder boolean DEFAULT false,
@@ -277,11 +275,9 @@ CREATE TABLE public.profile (
     highlighted_ach character varying(30) DEFAULT ''::character varying,
     looking_for character varying(40) DEFAULT ''::character varying,
     locked_packs character varying[] DEFAULT '{}'::character varying[],
-    puzzle_pieces integer DEFAULT 0,
     cookies bigint DEFAULT 0,
     cookieclicker boolean DEFAULT false,
     cookiesclicked boolean DEFAULT false,
-    event_rain_points integer DEFAULT 0,
     best_pig_score integer DEFAULT 0,
     pig50 boolean DEFAULT false,
     pig100 boolean DEFAULT false,
@@ -298,11 +294,8 @@ CREATE TABLE public.profile (
     highest_catnip_level integer DEFAULT 0,
     bounties_complete integer DEFAULT 0,
     cutscene smallint DEFAULT 0,
-    snowflakes integer DEFAULT 0,
     pack_christmas integer DEFAULT 0,
     pack_valentine integer DEFAULT 0,
-    valentine_user bigint DEFAULT 0,
-    valentine_progress smallint DEFAULT 0,
     ultimates_gifted smallint DEFAULT 0,
     last_catch bigint DEFAULT 0,
     last_catch_channel bigint DEFAULT 0,
@@ -310,7 +303,6 @@ CREATE TABLE public.profile (
     pack_chef integer DEFAULT 0,
     baker boolean DEFAULT false,
     pack_birthday integer DEFAULT 0,
-    birthday_rain_progress smallint DEFAULT 0,
     catgpt boolean DEFAULT false,
     fish_caught integer DEFAULT 0,
     rarest_fish character varying(15) DEFAULT ''::character varying,
@@ -359,12 +351,7 @@ CREATE TABLE public.profile (
     sharing_enabled boolean DEFAULT false,
     pack_pumpkin integer DEFAULT 0,
     cathub boolean DEFAULT false,
-    ghosts_caught smallint DEFAULT 0,
-    pumpkin_packer boolean DEFAULT false,
     ghost_buster boolean DEFAULT false,
-    ghost_fast boolean DEFAULT false,
-    ghost_fine boolean DEFAULT false,
-    ghost_rare boolean DEFAULT false,
     aura_tutorial_seen boolean DEFAULT false,
     read_wrapped boolean DEFAULT false
 );
@@ -417,7 +404,6 @@ CREATE TABLE public."user" (
     premium boolean DEFAULT false,
     claimed_free_rain boolean DEFAULT false,
     rain_minutes smallint DEFAULT 0,
-    news_state character(2000) DEFAULT ''::character varying,
     reminder_vote bigint DEFAULT 0,
     custom_num integer DEFAULT 1,
     total_votes integer DEFAULT 0,

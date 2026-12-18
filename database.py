@@ -193,7 +193,6 @@ class Profile(catpg.Model):
     cat_rain: bool
     mafia_win: bool
     thanksforplaying: bool
-    prisms_unlocked: bool
     boosted: bool
     news: bool
     reminder: bool
@@ -267,11 +266,9 @@ class Profile(catpg.Model):
     highlighted_ach: str
     looking_for: str
     locked_packs: list[str]
-    puzzle_pieces: int
     cookies: int
     cookieclicker: bool
     cookiesclicked: bool
-    event_rain_points: int
     best_pig_score: int
     pig50: bool
     pig100: bool
@@ -288,11 +285,8 @@ class Profile(catpg.Model):
     highest_catnip_level: int
     bounties_complete: int
     cutscene: int
-    snowflakes: int
     pack_christmas: int
     pack_valentine: int
-    valentine_user: int
-    valentine_progress: int
     ultimates_gifted: int
     last_catch: int
     last_catch_channel: int
@@ -300,7 +294,6 @@ class Profile(catpg.Model):
     pack_chef: int
     baker: bool
     pack_birthday: int
-    birthday_rain_progress: int
     catgpt: bool
     fish_caught: int
     rarest_fish: str
@@ -349,12 +342,7 @@ class Profile(catpg.Model):
     sharing_enabled: bool
     pack_pumpkin: int
     cathub: bool
-    ghosts_caught: int
-    pumpkin_packer: bool
     ghost_buster: bool
-    ghost_fast: bool
-    ghost_fine: bool
-    ghost_rare: bool
     aura_tutorial_seen: bool
     read_wrapped: bool
 
@@ -376,7 +364,6 @@ class User(catpg.Model):
     premium: bool
     claimed_free_rain: bool
     rain_minutes: int
-    news_state: str
     reminder_vote: int
     custom_num: int
     total_votes: int
@@ -420,7 +407,6 @@ class Channel(catpg.Model):
     cattype: str
     cat_rains: int
     rain_should_end: int
-    is_ghost: bool
 
 
 class Prism(catpg.Model):

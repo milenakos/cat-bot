@@ -4750,11 +4750,11 @@ async def wrapped(message: discord.Interaction):
             accent_color=Colors.yellow,
         )
 
-        birthday_packs = profile.birthday_rain_progress
+        birthday_packs = profile["birthday_rain_progress"]
         if birthday_packs == 10:
             birthday_packs = "10+"
 
-        valentine = profile.valentine_user
+        valentine = profile["valentine_user"]
         if not valentine:
             valentine_string = "No valentine picked.\nSo lonely!"
         else:
@@ -4768,7 +4768,7 @@ async def wrapped(message: discord.Interaction):
             TextDisplay(i)
             for i in [
                 "You've had some amazing performances in Cat Bot events this year!",
-                f"-# October\n### 👻 {profile.ghosts_caught:,} ghost cats caught\nVery spooky!",
+                f"-# October\n### 👻 {profile['ghosts_caught']:,} ghost cats caught\nVery spooky!",
                 f"-# April\n### {get_emoji('birthdaypack')} {birthday_packs} Birthday Packs obtained\nHappy birthday, {get_emoji('b_gremlincat')}!",
                 f"-# February\n### 💞 {valentine_string}",
             ]
