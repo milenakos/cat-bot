@@ -4353,6 +4353,69 @@ def get_highlights(person: Profile, stats: list[list[str]]) -> list[str]:
     return things
 
 
+def gen_two_column(elements: list[str]) -> str:
+    if len(elements) <= 10:
+        return "\n".join(elements)
+
+    def closest_sum(increase):
+        # yes this works by using whitespace chracters
+        shift_values = {"　": 32, " ": 18, " ": 16, " ": 10, " ": 8, " ": 7, " ": 6, " ": 5, " ": 2}
+        nums = list(shift_values.values())
+        num_to_key = {v: k for k, v in shift_values.items()}
+
+        dp: dict[int, tuple[int, int | None, int | None]] = {0: (0, None, None)}
+
+        for s in range(1, 1000):
+            best = None
+            for n in nums:
+                prev = s - n
+                if prev in dp:
+                    count = dp[prev][0] + 1
+                    if best is None or count < best[0]:
+                        best = (count, prev, n)
+            if best is not None:
+                dp[s] = best
+
+        best_sum = None
+        best_dist = None
+        best_count = None
+
+        for s, (count, _, _) in dp.items():
+            dist = abs(s - increase)
+            if best_sum is None or dist < best_dist or (dist == best_dist and best_count is not None and count < best_count):
+                best_sum = s
+                best_dist = dist
+                best_count = count
+
+        used_keys = []
+        s = best_sum
+        while s != 0 and s is not None:
+            _, prev, n = dp[s]
+            assert n is not None
+            used_keys.append(num_to_key[n])
+            s = prev
+
+        return "".join(used_keys)
+
+    def markdown_width(text: str) -> int:
+        text = re.sub(r"__(.+?)__", r"\1", text)
+        return sum(msg2img._measure(chunk, msg2img.body_fonts[style]) for style, chunk in msg2img._parse_markdown(text))
+
+    mid = (len(elements) + 1) // 2
+    odds, evens = elements[:mid], elements[mid:]
+    lens = {i: markdown_width(i) for i in odds}
+    goal = max(lens.values()) + 50
+    result = ""
+    for idx, elem in enumerate(odds):
+        try:
+            even = evens[idx]
+        except IndexError:
+            result += "\n" + elem
+            break
+        result += "\n" + elem + closest_sum(goal - lens[elem]) + even
+    return result
+
+
 async def gen_inventory(
     guild_id: int, inv_user: discord.User | discord.Member, me_msg: discord.Interaction | None = None
 ) -> tuple[discord.ui.Container, list[str]]:
@@ -4418,66 +4481,10 @@ async def gen_inventory(
 
     if len(cat_elements) == 0:
         cat_desc = f"u hav no cats {get_emoji('cat_cry')}"
-    elif len(cat_elements) <= 10 or not person.compact_inventory:
+    elif not person.compact_inventory:
         cat_desc = "\n".join(cat_elements)
     else:
-        # second column render
-        cat_desc = ""
-        mid = (len(cat_elements) + 1) // 2
-        odds, evens = cat_elements[:mid], cat_elements[mid:]
-
-        def closest_sum(increase):
-            # yes this works by using whitespace chracters
-            shift_values = {"　": 32, " ": 18, " ": 16, " ": 10, " ": 8, " ": 7, " ": 6, " ": 5, " ": 2}
-            nums = list(shift_values.values())
-            num_to_key = {v: k for k, v in shift_values.items()}
-
-            dp: dict[int, tuple[int, int | None, int | None]] = {0: (0, None, None)}
-
-            for s in range(1, 1000):
-                best = None
-                for n in nums:
-                    prev = s - n
-                    if prev in dp:
-                        count = dp[prev][0] + 1
-                        if best is None or count < best[0]:
-                            best = (count, prev, n)
-                if best is not None:
-                    dp[s] = best
-
-            best_sum = None
-            best_dist = None
-            best_count = None
-
-            for s, (count, _, _) in dp.items():
-                dist = abs(s - increase)
-                if best_sum is None or dist < best_dist or (dist == best_dist and best_count is not None and count < best_count):
-                    best_sum = s
-                    best_dist = dist
-                    best_count = count
-
-            used_keys = []
-            s = best_sum
-            while s != 0 and s is not None:
-                _, prev, n = dp[s]
-                assert n is not None
-                used_keys.append(num_to_key[n])
-                s = prev
-
-            return "".join(used_keys)
-
-        def markdown_width(text: str) -> int:
-            return sum(msg2img._measure(chunk, msg2img.body_fonts[style]) for style, chunk in msg2img._parse_markdown(text))
-
-        lens = {i: markdown_width(i) for i in odds}
-        goal = max(lens.values()) + 50
-        for idx, elem in enumerate(odds):
-            try:
-                even = evens[idx]
-            except IndexError:
-                cat_desc += "\n" + elem
-                break
-            cat_desc += "\n" + elem + closest_sum(goal - lens[elem]) + even
+        cat_desc = gen_two_column(cat_elements)
 
     # compose final line
     count_segments = []
@@ -6068,7 +6075,8 @@ async def packs(message: discord.Interaction):
     )
     description += """
 
-**Special Packs** have a 70% upgrade chance instead of 30%, **Exclusive Packs** have a completely different opening mechanism.
+**Special Packs** are highlighted in *cursive* and have a 70% upgrade chance instead of 30%.
+**Exclusive Packs** are highlighted by __underline__ and have a completely different opening mechanism.
 
 [Check the Cat Bot Wiki](<https://catbot.wiki/packs>) for exact pack values, rewards, and opening mechanics."""
 
@@ -6193,7 +6201,13 @@ async def packs(message: discord.Interaction):
             if pack_count < 1:
                 continue
             locked = pack_name in profile.locked_packs
-            line = f"{get_emoji(pack_name.lower() + 'pack')} **{pack_name}** {pack_count:,}"
+            if pack["value"] < 0:
+                styled_name = f"__{pack_name}__"
+            elif pack["special"]:
+                styled_name = f"*{pack_name}*"
+            else:
+                styled_name = f"**{pack_name}**"
+            line = f"{get_emoji(pack_name.lower() + 'pack')} {styled_name} {pack_count:,}"
             if locked:
                 line += " 🔒"
             lines.append(line)
@@ -6202,7 +6216,7 @@ async def packs(message: discord.Interaction):
                 bulkable_packs += pack_count
         if not lines:
             lines.append(f"No packs left! {get_emoji('cat_cry')}")
-        return "\n".join(lines), total_packs, bulkable_packs
+        return gen_two_column(lines), total_packs, bulkable_packs
 
     def gen_pack_select(profile: Profile) -> discord.ui.Select | None:
         options = []
@@ -6244,10 +6258,10 @@ async def packs(message: discord.Interaction):
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(await nav_row(user, "🎒"))
         view.add_item(await inventory_row(user, "goldpack"))
-        container.add_item(Separator())
 
         select = gen_pack_select(user)
         if select:
+            container.add_item(Separator())
             container.add_item(ActionRow(select))
 
         buttons = []
@@ -6538,14 +6552,23 @@ async def packs(message: discord.Interaction):
         view.add_item(await inventory_row(user, "goldpack"))
 
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
-        embed = Container(f"## {get_emoji('goldpack')} Packs")
+        embed = Container()
 
-        embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs Explanation")))
+        embed.add_item(
+            CollapsibleMenu(
+                CollapsibleMenuItem(
+                    TextDisplay(description),
+                    label=f"{get_emoji('goldpack')} Packs",
+                    description="Click for explanation",
+                )
+            )
+        )
         embed.add_item(TextDisplay(pack_list))
         if total_packs >= 10:
             embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
 
-        embed.add_item(Separator())
+        if "No packs left!" not in pack_list:
+            embed.add_item(Separator())
         select = gen_pack_select(user)
         if select:
             embed.add_item(ActionRow(select))
