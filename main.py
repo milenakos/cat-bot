@@ -6571,18 +6571,20 @@ async def packs(message: discord.Interaction):
             footer_parts.append(f"🔒 {', '.join(user.locked_packs)}")
         if footer_parts:
             embed.add_item(TextDisplay("-# " + " • ".join(footer_parts)))
-        view.add_item(embed)
 
+        embed.add_item(Separator())
         select = gen_pack_select(user)
         if select:
-            view.add_item(select)
+            embed.add_item(select)
         if bulkable_packs >= 5:
             bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
             bulk_button.callback = ask_bulk
-            view.add_item(ActionRow(bulk_button))
+            embed.add_item(ActionRow(bulk_button))
+
+        view.add_item(embed)
         return view
 
-    await send_or_edit(message, view=await gen_main())
+    await send_or_edit(interaction=message, view=await gen_main())
 
 
 @bot.tree.command(description="why would anyone think a cattlepass would be a good idea (bp)")
