@@ -6052,7 +6052,6 @@ async def packs(message: discord.Interaction):
         return await do_funny(message)
 
     open_at_once = 1
-    packs_message: discord.Message | None = None
     guild_id = message.guild.id
     user_id = message.user.id
     user = await Profile.get_or_create(guild_id=guild_id, user_id=user_id)
@@ -6067,6 +6066,10 @@ async def packs(message: discord.Interaction):
         f"then another 30% for another upgrade... That means even a {get_emoji('woodenpack')} can upgrade all the way to "
         f"{get_emoji('celestialpack')} if you get lucky enough."
     )
+    description += """**Special Packs** are highlighted in *green* and have a 70% upgrade chance instead of 30%.
+**Exclusive Packs** are highlighted in *red* and have a completely different opening mechanism.
+
+[Check the Cat Bot Wiki](<https://catbot.wiki/packs>) for exact pack values, rewards, and opening mechanics."""
 
     async def process_pack_opening(pack_types: set[str] | None = None, max_packs: int | None = None) -> tuple[Container | None, int, bool]:
         async with transaction() as conn:
@@ -6229,29 +6232,28 @@ async def packs(message: discord.Interaction):
         return select
 
     async def pack_result_view(container: Container, *, force_back: bool = False) -> LayoutView:
-        pack_list, total_packs, bulkable_packs = gen_pack_list(user)
+        _, total_packs, bulkable_packs = gen_pack_list(user)
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(await nav_row(user, "🎒"))
         view.add_item(await inventory_row(user, "goldpack"))
         container.add_item(Separator())
-        container.add_item(TextDisplay(pack_list))
-        view.add_item(container)
 
         select = gen_pack_select(user)
         if select:
-            view.add_item(ActionRow(select))
+            container.add_item(ActionRow(select))
 
         buttons = []
+        if force_back or total_packs:
+            back_button = Button(label="Back", style=ButtonStyle.gray, emoji="⬅️")
+            back_button.callback = go_back
+            buttons.append(back_button)
         if bulkable_packs >= 5:
             bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
             bulk_button.callback = ask_bulk
             buttons.append(bulk_button)
-        if force_back or total_packs:
-            back_button = Button(label="Back", style=ButtonStyle.primary, emoji="⬅️")
-            back_button.callback = go_back
-            buttons.append(back_button)
         if buttons:
-            view.add_item(ActionRow(*buttons))
+            container.add_item(ActionRow(*buttons))
+        view.add_item(container)
         return view
 
     def get_pack_rewards(level: int, is_single: bool = True) -> tuple[str, int, int, str | list[str], dict[str, int]]:
@@ -6491,12 +6493,7 @@ async def packs(message: discord.Interaction):
             assert isinstance(item, discord.ui.Select)
             user.locked_packs = list(item.values)
             await user.save()
-            await interaction.response.edit_message(view=build_help_view())
-            if packs_message:
-                try:
-                    await packs_message.edit(view=await gen_main())
-                except Exception:
-                    pass
+            await interaction.response.edit_message(view=await gen_main())
 
         await user.refresh_from_db()
         modal = Modal(title="Lock Packs")
@@ -6527,41 +6524,16 @@ async def packs(message: discord.Interaction):
         modal.on_submit = save_locks
         await interaction.response.send_modal(modal)
 
-    def build_help_view() -> LayoutView:
-        help_text = f"""{description}
-
-**Special Packs** are highlighted in *green* and have a 70% upgrade chance instead of 30%.
-**Exclusive Packs** are highlighted in *red* and have a completely different opening mechanism.
-
-[Check the Cat Bot Wiki](<https://catbot.wiki/packs>) for exact pack values, rewards, and opening mechanics."""
-        lock_button = Button(emoji="🔒", label=f"Manage Locks ({len(user.locked_packs)})" if user.locked_packs else "Manage Locks")
-        lock_button.callback = manage_locks
-        help_view = LayoutView(timeout=VIEW_TIMEOUT)
-        help_view.add_item(Container(help_text, Separator(), Section("Locked packs cannot be opened.", lock_button)))
-        return help_view
-
-    async def send_help(interaction: discord.Interaction) -> None:
-        nonlocal packs_message
-        packs_message = interaction.message
-        await user.refresh_from_db()
-        await interaction.response.send_message(view=build_help_view(), ephemeral=True)
-
     async def gen_main() -> LayoutView:
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(await nav_row(user, "🎒"))
         view.add_item(await inventory_row(user, "goldpack"))
 
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
-        help_button = Button(emoji="ℹ️")
-        help_button.callback = send_help
-        embed = Container(Section(f"## {get_emoji('goldpack')} Packs", help_button))
+        embed = Container(f"## {get_emoji('goldpack')} Packs")
 
         if user.packs_opened < 20:
-            embed.add_item(TextDisplay(description))
-        if total_packs >= 10:
-            amount_button = Button(label=str(open_at_once))
-            amount_button.callback = switch_amount
-            embed.add_item(Section("Packs to open at a time:", amount_button))
+            embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs Explanation")))
         embed.add_item(Separator())
         embed.add_item(TextDisplay(pack_list))
         footer_parts = []
@@ -6576,11 +6548,20 @@ async def packs(message: discord.Interaction):
         select = gen_pack_select(user)
         if select:
             embed.add_item(ActionRow(select))
+        buttons = []
         if bulkable_packs >= 5:
             bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
             bulk_button.callback = ask_bulk
-            embed.add_item(ActionRow(bulk_button))
-
+            buttons.append(bulk_button)
+        if total_packs >= 10:
+            amount_button = Button(label=f"Open at once: {open_at_once}")
+            amount_button.callback = switch_amount
+            buttons.append(amount_button)
+            lock_button = Button(emoji="🔒", label=f"Manage Locks ({len(user.locked_packs)})" if user.locked_packs else "Manage Locks")
+            lock_button.callback = manage_locks
+            buttons.append(lock_button)
+        if buttons:
+            embed.add_item(ActionRow(*buttons))
         view.add_item(embed)
         return view
 
