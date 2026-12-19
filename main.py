@@ -6557,8 +6557,9 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
 
     async def gen_main() -> LayoutView:
         view = LayoutView(timeout=VIEW_TIMEOUT)
-        view.add_item(await nav_row(user, "🎒"))
-        view.add_item(await inventory_row(user, "goldpack"))
+        if viewing_self:
+            view.add_item(await nav_row(user, "🎒"))
+            view.add_item(await inventory_row(user, "goldpack"))
 
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
         embed = Container(f"## {get_emoji('goldpack')} {display_name}'s Packs")
