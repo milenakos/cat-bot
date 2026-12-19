@@ -26,6 +26,7 @@ import sentry_sdk
 import sentry_sdk.types
 import winuvloop
 from discord.ext import commands
+from sentry_sdk.integrations.logging import LoggingIntegration
 
 import catpg
 import config
@@ -76,7 +77,11 @@ def before_send(event: sentry_sdk.types.Event, hint: sentry_sdk.types.Hint) -> s
 
 
 if config.SENTRY_DSN:
-    sentry_sdk.init(dsn=config.SENTRY_DSN, before_send=before_send)
+    sentry_sdk.init(
+        dsn=config.SENTRY_DSN,
+        before_send=before_send,
+        integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
+    )
 
 
 if len(sys.argv) == 4:
