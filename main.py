@@ -6068,8 +6068,7 @@ async def packs(message: discord.Interaction):
     )
     description += """
 
-**Special Packs** are highlighted in *green* and have a 70% upgrade chance instead of 30%.
-**Exclusive Packs** are highlighted in *red* and have a completely different opening mechanism.
+**Special Packs** have a 70% upgrade chance instead of 30%, **Exclusive Packs** have a completely different opening mechanism.
 
 [Check the Cat Bot Wiki](<https://catbot.wiki/packs>) for exact pack values, rewards, and opening mechanics."""
 
