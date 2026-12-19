@@ -6053,14 +6053,20 @@ async def start_scratch_game(
 
 
 @bot.tree.command(description="View and open packs")
-async def packs(message: discord.Interaction):
+@discord.app_commands.rename(person_id="user")
+@discord.app_commands.describe(person_id="who to view")
+async def packs(message: discord.Interaction, person_id: discord.User | discord.Member | None = None):
     assert message.guild is not None
     if impostor_check(message):
         return await do_funny(message)
 
     open_at_once = 1
     guild_id = message.guild.id
-    user_id = message.user.id
+    if not person_id:
+        person_id = message.user
+    assert isinstance(person_id, discord.User | discord.Member)
+    viewing_self = person_id.id == message.user.id
+    user_id = person_id.id
     user = await Profile.get_or_create(guild_id=guild_id, user_id=user_id)
     global_user = await User.get_or_create(user_id=user_id)
 
@@ -6150,7 +6156,7 @@ async def packs(message: discord.Interaction):
         return Container(title, f"{pack_list}\n\n{reward_list}"), highest_upgrades, has_fails
 
     async def ask_bulk(interaction: discord.Interaction) -> None:
-        if interaction.user != message.user:
+        if interaction.user != message.user or not viewing_self:
             await do_funny(interaction)
             return
 
@@ -6219,6 +6225,8 @@ async def packs(message: discord.Interaction):
         return gen_two_column(lines), total_packs, bulkable_packs
 
     def gen_pack_select(profile: Profile) -> discord.ui.Select | None:
+        if not viewing_self:
+            return None
         options = []
         for pack in sorted(data.pack_data, key=lambda pack: pack["special"]):
             pack_name = pack["name"]
@@ -6245,7 +6253,7 @@ async def packs(message: discord.Interaction):
         select = discord.ui.Select(placeholder="Open a pack...", options=options)
 
         async def select_callback(interaction: discord.Interaction) -> None:
-            if interaction.user != message.user:
+            if interaction.user != message.user or not viewing_self:
                 await do_funny(interaction)
                 return
             await open_pack(interaction, select.values[0])
@@ -6396,7 +6404,7 @@ async def packs(message: discord.Interaction):
         return chosen_type, cat_amount, upgrades, frames, extras
 
     async def open_pack(interaction: discord.Interaction, pack: str | None = None) -> None:
-        if not pack or interaction.user != message.user:
+        if not pack or interaction.user != message.user or not viewing_self:
             await do_funny(interaction)
             return
 
@@ -6499,14 +6507,14 @@ async def packs(message: discord.Interaction):
 
     async def switch_amount(interaction: discord.Interaction) -> None:
         nonlocal open_at_once
-        if interaction.user != message.user:
+        if interaction.user != message.user or not viewing_self:
             return await do_funny(interaction)
         open_amounts = [1, 5, 10, 25, 50, 100]
         open_at_once = open_amounts[(open_amounts.index(open_at_once) + 1) % len(open_amounts)]
         await interaction.response.edit_message(view=await gen_main())
 
     async def manage_locks(interaction: discord.Interaction) -> None:
-        if interaction.user != message.user:
+        if interaction.user != message.user or not viewing_self:
             await do_funny(interaction)
             return
 
@@ -6559,23 +6567,25 @@ async def packs(message: discord.Interaction):
         if total_packs >= 10:
             embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
 
-        if "No packs left!" not in pack_list:
-            embed.add_item(Separator())
         select = gen_pack_select(user)
+        buttons = []
+        if viewing_self:
+            if bulkable_packs >= 5:
+                bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
+                bulk_button.callback = ask_bulk
+                buttons.append(bulk_button)
+            if total_packs >= 10:
+                amount_button = Button(label=f"Open at once: {open_at_once}")
+                amount_button.callback = switch_amount
+                buttons.append(amount_button)
+                lock_button = Button(emoji="🔒", label=f"Manage Locks ({len(user.locked_packs)})" if user.locked_packs else "Manage Locks")
+                lock_button.callback = manage_locks
+                buttons.append(lock_button)
+        # thought provoking
+        if select or buttons:
+            embed.add_item(Separator())
         if select:
             embed.add_item(ActionRow(select))
-        buttons = []
-        if bulkable_packs >= 5:
-            bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
-            bulk_button.callback = ask_bulk
-            buttons.append(bulk_button)
-        if total_packs >= 10:
-            amount_button = Button(label=f"Open at once: {open_at_once}")
-            amount_button.callback = switch_amount
-            buttons.append(amount_button)
-            lock_button = Button(emoji="🔒", label=f"Manage Locks ({len(user.locked_packs)})" if user.locked_packs else "Manage Locks")
-            lock_button.callback = manage_locks
-            buttons.append(lock_button)
         if buttons:
             embed.add_item(ActionRow(*buttons))
         view.add_item(embed)
