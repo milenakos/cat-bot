@@ -10228,11 +10228,12 @@ You can stop. That's okay. Seriously."""
 
         if len(user_perks) == 0:
             perk_embed.add_item(TextDisplay("You have no perks!"))
-
-        collaps = CollapsibleMenuItem(label="Level Breakdown")
-        for level_num, perk in enumerate(user_perks):
-            perk_rarity, perk_data, desc = describe_perk(perk, global_user)
-            collaps.add_item(TextDisplay(f"{rarity_colors[perk_rarity]} __{perk_data.get('name', '')}__ (Level {level_num + 2})\n{desc}"))
+        else:
+            perk_embed.add_item(Separator())
+            collaps = CollapsibleMenuItem(label="Level Breakdown", description="View exact perks per level")
+            for level_num, perk in enumerate(user_perks):
+                perk_rarity, perk_data, desc = describe_perk(perk, global_user)
+                collaps.add_item(TextDisplay(f"{rarity_colors[perk_rarity]} __{perk_data.get('name', '')}__ (Level {level_num + 2})\n{desc}"))
 
         perk_embed.add_item(CollapsibleMenu(collaps))
         myview.add_item(perk_embed)
