@@ -33,7 +33,8 @@ import time
 import traceback
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from typing import Literal, NotRequired, TypedDict
+from enum import IntEnum
+from typing import Any, Literal, NotRequired, TypedDict
 
 import aiohttp
 import anyio
@@ -49,6 +50,7 @@ from aiohttp import web
 from discord import ButtonStyle
 from discord.ext import commands
 from discord.ui import ActionRow, Button, LayoutView, Modal, Separator, TextDisplay, TextInput, Thumbnail, View
+from discord.ui.item import Item
 from nacl.signing import VerifyKey
 from PIL import Image
 
@@ -10224,23 +10226,15 @@ You can stop. That's okay. Seriously."""
                 pack_string += f"{emojis} **{value:g}%** chance for {pack_emoji}\n"
             perk_embed.add_item(TextDisplay(pack_string.strip()))
 
-        async def send_breakdown(interaction: discord.Interaction) -> None:
-            view = LayoutView(timeout=1)
-            embed = Container()
-            for level_num, perk in enumerate(user_perks):
-                perk_rarity, perk_data, desc = describe_perk(perk, global_user)
-                embed.add_item(TextDisplay(f"{rarity_colors[perk_rarity]} __{perk_data.get('name', '')}__ (Level {level_num + 2})\n{desc}"))
-            view.add_item(embed)
-            await interaction.response.send_message(view=view, ephemeral=True)
-
         if len(user_perks) == 0:
             perk_embed.add_item(TextDisplay("You have no perks!"))
-        elif len(user_perks) > 2:
-            perk_embed.add_item(Separator())
-            breakdown_button = Button(label="Level Breakdown")
-            breakdown_button.callback = send_breakdown
-            perk_embed.add_item(ActionRow(breakdown_button))
 
+        collaps = CollapsibleMenuItem(label="Level Breakdown")
+        for level_num, perk in enumerate(user_perks):
+            perk_rarity, perk_data, desc = describe_perk(perk, global_user)
+            collaps.add_item(TextDisplay(f"{rarity_colors[perk_rarity]} __{perk_data.get('name', '')}__ (Level {level_num + 2})\n{desc}"))
+
+        perk_embed.add_item(CollapsibleMenu(collaps))
         myview.add_item(perk_embed)
         await interaction.response.send_message(view=myview, ephemeral=True)
 
@@ -12642,3 +12636,73 @@ class Section(discord.ui.Section):
             super().__init__(*new_children, **kwargs)
         else:
             super().__init__(*children, **kwargs)
+
+
+# collapsible shim until dpy releases it
+# does not support interactable components, though i tried
+# i also have an overflow shim but thats even more useless without interactions
+class CustomComponentType(IntEnum):
+    collapsible_menu = 24
+
+
+class CollapsibleMenu(Item[LayoutView]):
+    def __init__(self, *items: Item[LayoutView]):
+        super().__init__()
+        self.items: list[Item[LayoutView]] = []
+        for item in items:
+            self.add_item(item)
+
+    def add_item(self, item: Item[LayoutView]):
+        self.items.append(item)
+        item._parent = self
+        item._update_view(self.view)
+        return self
+
+    def _is_v2(self) -> bool:
+        return True
+
+    def _has_children(self) -> bool:
+        return True
+
+    def to_component_dict(self) -> dict[str, Any]:
+        return {
+            "type": CustomComponentType.collapsible_menu.value,
+            "items": [item.to_component_dict() for item in self.items],
+        }
+
+    @property
+    def type(self):
+        return CustomComponentType.collapsible_menu
+
+
+class CollapsibleMenuItem(Item[LayoutView]):
+    def __init__(
+        self,
+        *items: Item[LayoutView],
+        label: str,
+        description: str | None = None,
+    ):
+        super().__init__()
+        self.items: list[Item[LayoutView]] = []
+        self.label = label
+        self.description = description
+        for item in items:
+            self.add_item(item)
+
+    def add_item(self, item: Item[LayoutView]):
+        self.items.append(item)
+        item._parent = self
+        item._update_view(self.view)
+        return self
+
+    def _has_children(self) -> bool:
+        return True
+
+    def to_component_dict(self) -> dict[str, Any]:
+        result = {
+            "label": self.label,
+            "components": [item.to_component_dict() for item in self.items],
+        }
+        if self.description is not None:
+            result["description"] = self.description
+        return result
