@@ -12664,6 +12664,22 @@ class CollapsibleMenu(Item[LayoutView]):
     def _has_children(self) -> bool:
         return True
 
+    @property
+    def _total_count(self) -> int:
+        return 1 + sum(item._total_count for item in self.items)
+
+    def walk_children(self):
+        for item in self.items:
+            yield item
+            if item._has_children():
+                yield from item.walk_children()  # ty: ignore[missing-attribute]
+
+    def _update_view(self, view) -> None:
+        self._view = view
+        for item in self.items:
+            item._parent = self
+            item._update_view(view)
+
     def to_component_dict(self) -> dict[str, Any]:
         return {
             "type": CustomComponentType.collapsible_menu.value,
@@ -12697,6 +12713,22 @@ class CollapsibleMenuItem(Item[LayoutView]):
 
     def _has_children(self) -> bool:
         return True
+
+    @property
+    def _total_count(self) -> int:
+        return 1 + sum(item._total_count for item in self.items)
+
+    def walk_children(self):
+        for item in self.items:
+            yield item
+            if item._has_children():
+                yield from item.walk_children()  # ty: ignore[missing-attribute]
+
+    def _update_view(self, view) -> None:
+        self._view = view
+        for item in self.items:
+            item._parent = self
+            item._update_view(view)
 
     def to_component_dict(self) -> dict[str, Any]:
         result = {
