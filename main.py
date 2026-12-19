@@ -10266,8 +10266,8 @@ You can stop. That's okay. Seriously."""
             for level_num, perk in enumerate(user_perks):
                 perk_rarity, perk_data, desc = describe_perk(perk, global_user)
                 collaps.add_item(TextDisplay(f"{rarity_colors[perk_rarity]} __{perk_data.get('name', '')}__ (Level {level_num + 2})\n{desc}"))
+            perk_embed.add_item(CollapsibleMenu(collaps))
 
-        perk_embed.add_item(CollapsibleMenu(collaps))
         myview.add_item(perk_embed)
         await interaction.response.send_message(view=myview, ephemeral=True)
 
