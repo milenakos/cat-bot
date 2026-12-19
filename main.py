@@ -6554,7 +6554,7 @@ async def packs(message: discord.Interaction):
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
         embed = Container(f"## {get_emoji('goldpack')} Packs")
 
-        embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs")))
+        embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Explanation")))
         embed.add_item(TextDisplay(pack_list))
         if total_packs >= 10:
             embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
