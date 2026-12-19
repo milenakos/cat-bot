@@ -4603,8 +4603,6 @@ async def wrapped(message: discord.Interaction):
         else:
             opener = "Thanks for still sticking around!"
 
-    top_badge = False
-
     def pretty_round(x: float) -> str:
         if x == 0:
             return "0"
@@ -4612,7 +4610,6 @@ async def wrapped(message: discord.Interaction):
         return f"{x:.{places}f}"
 
     async def top_perc_raw(stat: str) -> str:
-        nonlocal top_badge
         result = await _get_pool().fetchval(
             f"""SELECT COALESCE(
                 100.0 * COUNT(*) FILTER (WHERE "{stat}" > $1)
@@ -4622,13 +4619,7 @@ async def wrapped(message: discord.Interaction):
             FROM wrappedprofile""",
             wrapped_profile[stat],
         )
-        result = pretty_round(result)
-        if float(result) <= 0.01 and not top_badge:
-            top_badge = True
-            user = await User.get_or_create(user_id=message.user.id)
-            user.top_percent_badge = True
-            await user.save()
-        return result
+        return pretty_round(result)
 
     async def top_perc(stat: str) -> str:
         return f"-# top {await top_perc_raw(stat)}%"
