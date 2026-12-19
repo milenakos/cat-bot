@@ -6210,11 +6210,18 @@ async def packs(message: discord.Interaction):
             pack_count = profile[pack_field(pack_name)]
             if pack_count < 1 or pack_name in profile.locked_packs:
                 continue
+            if pack["value"] < 0:
+                description = "Exclusive"
+            elif pack["special"]:
+                description = "Special"
+            else:
+                description = None
             options.append(
                 discord.SelectOption(
                     emoji=get_emoji(pack_name.lower() + "pack"),
                     label=f"{pack_name} ({pack_count:,})",
                     value=pack_name,
+                    description=description,
                 )
             )
         if not options:
@@ -6532,17 +6539,11 @@ async def packs(message: discord.Interaction):
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
         embed = Container(f"## {get_emoji('goldpack')} Packs")
 
-        if user.packs_opened < 20:
-            embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs Explanation")))
+        embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs Explanation")))
         embed.add_item(Separator())
         embed.add_item(TextDisplay(pack_list))
-        footer_parts = []
         if total_packs >= 10:
-            footer_parts.append(f"{total_packs:,} total")
-        if user.locked_packs:
-            footer_parts.append(f"🔒 {', '.join(user.locked_packs)}")
-        if footer_parts:
-            embed.add_item(TextDisplay("-# " + " • ".join(footer_parts)))
+            embed.add_item(TextDisplay("-# {total_packs:,} total"))
 
         embed.add_item(Separator())
         select = gen_pack_select(user)
