@@ -6568,10 +6568,11 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
                 bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
                 bulk_button.callback = ask_bulk
                 buttons.append(bulk_button)
-            if total_packs >= 10:
+            if bulkable_packs >= 10:
                 amount_button = Button(label=f"Open at once: {open_at_once}")
                 amount_button.callback = switch_amount
                 buttons.append(amount_button)
+            if total_packs >= 10 or user.locked_packs:
                 lock_button = Button(emoji="🔒", label=f"Manage Locks ({len(user.locked_packs)})" if user.locked_packs else "Manage Locks")
                 lock_button.callback = manage_locks
                 buttons.append(lock_button)
