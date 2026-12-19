@@ -323,10 +323,6 @@ def pack_field(name: str) -> str:
 pack_columns = [pack_field(name) for name in pack_names]
 
 
-def is_exclusive_pack(pack: PackEntry | dict) -> bool:
-    return pack["value"] < 0
-
-
 def get_short_emoji(emoji: str) -> str:
     return re.sub(r":[A-Za-z0-9_]*:", ":i:", get_emoji(emoji), count=1)
 
@@ -6183,60 +6179,79 @@ async def packs(message: discord.Interaction):
         modal.on_submit = do_it
         await interaction.response.send_modal(modal)
 
-    def gen_buttons(profile: Profile) -> tuple[list[ActionRow], int]:
-        buttons = []
+    def gen_pack_list(profile: Profile) -> tuple[str, int, int]:
+        lines = []
         total_packs = 0
         bulkable_packs = 0
-        available_packs = [pack for pack in data.pack_data if profile[pack_field(pack["name"])] >= 1]
-        available_packs.sort(key=lambda pack: pack["name"] in profile.locked_packs)
-        for pack in available_packs:
+        for pack in sorted(data.pack_data, key=lambda pack: pack["special"]):
             pack_name = pack["name"]
             pack_count = profile[pack_field(pack_name)]
-
+            if pack_count < 1:
+                continue
             locked = pack_name in profile.locked_packs
+            line = f"{get_emoji(pack_name.lower() + 'pack')} **{pack_name}** {pack_count:,}"
             if locked:
-                style = ButtonStyle.gray
-            elif is_exclusive_pack(pack):
-                style = ButtonStyle.red
-            elif pack["special"]:
-                style = ButtonStyle.green
-            else:
-                style = ButtonStyle.blurple
-            button = Button(
-                emoji=get_emoji(pack_name.lower() + "pack"),
-                label=f"{pack_name} ({pack_count:,})",
-                style=style,
-                custom_id=pack_name,
-                disabled=locked,
-            )
-            button.callback = open_pack
-            buttons.append(button)
+                line += " 🔒"
+            lines.append(line)
             total_packs += pack_count
             if pack_name not in interactive_packs and not locked:
                 bulkable_packs += pack_count
-        if total_packs == 0:
-            buttons.append(Button(label="No packs left!", disabled=True))
-        if bulkable_packs >= 5:
-            button = Button(label="Bulk Open", style=ButtonStyle.gray)
-            button.callback = ask_bulk
-            buttons.append(button)
+        if not lines:
+            lines.append(f"No packs left! {get_emoji('cat_cry')}")
+        return "\n".join(lines), total_packs, bulkable_packs
 
-        rows = [ActionRow(*buttons[i : i + 4]) for i in range(0, len(buttons), 4)]
-        return rows, total_packs
+    def gen_pack_select(profile: Profile) -> discord.ui.Select | None:
+        options = []
+        for pack in sorted(data.pack_data, key=lambda pack: pack["special"]):
+            pack_name = pack["name"]
+            pack_count = profile[pack_field(pack_name)]
+            if pack_count < 1 or pack_name in profile.locked_packs:
+                continue
+            options.append(
+                discord.SelectOption(
+                    emoji=get_emoji(pack_name.lower() + "pack"),
+                    label=f"{pack_name} ({pack_count:,})",
+                    value=pack_name,
+                )
+            )
+        if not options:
+            return None
+
+        select = discord.ui.Select(placeholder="Open a pack...", options=options)
+
+        async def select_callback(interaction: discord.Interaction) -> None:
+            if interaction.user != message.user:
+                await do_funny(interaction)
+                return
+            await open_pack(interaction, select.values[0])
+
+        select.callback = select_callback
+        return select
 
     async def pack_result_view(container: Container, *, force_back: bool = False) -> LayoutView:
-        buttons, total_packs = gen_buttons(user)
+        pack_list, total_packs, bulkable_packs = gen_pack_list(user)
         view = LayoutView(timeout=VIEW_TIMEOUT)
         view.add_item(await nav_row(user, "🎒"))
         view.add_item(await inventory_row(user, "goldpack"))
         container.add_item(Separator())
-        for row in buttons:
-            container.add_item(row)
+        container.add_item(TextDisplay(pack_list))
         view.add_item(container)
+
+        select = gen_pack_select(user)
+        if select:
+            view.add_item(select)
+
+        buttons = []
+        if bulkable_packs >= 5:
+            bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
+            bulk_button.callback = ask_bulk
+            buttons.append(bulk_button)
         if force_back or total_packs:
             back_button = Button(label="Back", style=ButtonStyle.primary, emoji="⬅️")
             back_button.callback = go_back
-            view.add_item(ActionRow(back_button))
+            buttons.append(back_button)
+        if buttons:
+            view.add_item(ActionRow(*buttons))
         return view
 
     def get_pack_rewards(level: int, is_single: bool = True) -> tuple[str, int, int, str | list[str], dict[str, int]]:
@@ -6356,12 +6371,10 @@ async def packs(message: discord.Interaction):
         frames.append(current + f"\nYou got {cat_emoji} {cat_amount:,} {chosen_type} {plural('cat', cat_amount)}!")
         return chosen_type, cat_amount, upgrades, frames, extras
 
-    async def open_pack(interaction: discord.Interaction) -> None:
-        if not interaction.custom_id or interaction.user != message.user:
+    async def open_pack(interaction: discord.Interaction, pack: str | None = None) -> None:
+        if not pack or interaction.user != message.user:
             await do_funny(interaction)
             return
-
-        pack = interaction.custom_id
 
         if pack in user.locked_packs:
             await interaction.response.send_message("This pack is locked!", ephemeral=True)
@@ -6538,7 +6551,7 @@ async def packs(message: discord.Interaction):
         view.add_item(await nav_row(user, "🎒"))
         view.add_item(await inventory_row(user, "goldpack"))
 
-        buttons, total_packs = gen_buttons(user)
+        pack_list, total_packs, bulkable_packs = gen_pack_list(user)
         help_button = Button(emoji="ℹ️")
         help_button.callback = send_help
         embed = Container(Section(f"## {get_emoji('goldpack')} Packs", help_button))
@@ -6550,8 +6563,7 @@ async def packs(message: discord.Interaction):
             amount_button.callback = switch_amount
             embed.add_item(Section("Packs to open at a time:", amount_button))
         embed.add_item(Separator())
-        for row in buttons:
-            embed.add_item(row)
+        embed.add_item(TextDisplay(pack_list))
         footer_parts = []
         if total_packs >= 10:
             footer_parts.append(f"{total_packs:,} total")
@@ -6560,6 +6572,14 @@ async def packs(message: discord.Interaction):
         if footer_parts:
             embed.add_item(TextDisplay("-# " + " • ".join(footer_parts)))
         view.add_item(embed)
+
+        select = gen_pack_select(user)
+        if select:
+            view.add_item(select)
+        if bulkable_packs >= 5:
+            bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
+            bulk_button.callback = ask_bulk
+            view.add_item(ActionRow(bulk_button))
         return view
 
     await send_or_edit(message, view=await gen_main())
