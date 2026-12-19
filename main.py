@@ -6202,9 +6202,9 @@ async def packs(message: discord.Interaction):
                 continue
             locked = pack_name in profile.locked_packs
             if pack["value"] < 0:
-                styled_name = f"__{pack_name}__"
+                styled_name = f"__**{pack_name}**__"
             elif pack["special"]:
-                styled_name = f"*{pack_name}*"
+                styled_name = f"***{pack_name}***"
             else:
                 styled_name = f"**{pack_name}**"
             line = f"{get_emoji(pack_name.lower() + 'pack')} {styled_name} {pack_count:,}"
@@ -6552,17 +6552,9 @@ async def packs(message: discord.Interaction):
         view.add_item(await inventory_row(user, "goldpack"))
 
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
-        embed = Container()
+        embed = Container(f"## {get_emoji('goldpack')} Packs")
 
-        embed.add_item(
-            CollapsibleMenu(
-                CollapsibleMenuItem(
-                    TextDisplay(description),
-                    label=f"{get_emoji('goldpack')} Packs",
-                    description="Click for explanation",
-                )
-            )
-        )
+        embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs")))
         embed.add_item(TextDisplay(pack_list))
         if total_packs >= 10:
             embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
