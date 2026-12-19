@@ -6066,7 +6066,9 @@ async def packs(message: discord.Interaction):
         f"then another 30% for another upgrade... That means even a {get_emoji('woodenpack')} can upgrade all the way to "
         f"{get_emoji('celestialpack')} if you get lucky enough."
     )
-    description += """**Special Packs** are highlighted in *green* and have a 70% upgrade chance instead of 30%.
+    description += """
+
+**Special Packs** are highlighted in *green* and have a 70% upgrade chance instead of 30%.
 **Exclusive Packs** are highlighted in *red* and have a completely different opening mechanism.
 
 [Check the Cat Bot Wiki](<https://catbot.wiki/packs>) for exact pack values, rewards, and opening mechanics."""
@@ -6540,10 +6542,9 @@ async def packs(message: discord.Interaction):
         embed = Container(f"## {get_emoji('goldpack')} Packs")
 
         embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Packs Explanation")))
-        embed.add_item(Separator())
         embed.add_item(TextDisplay(pack_list))
         if total_packs >= 10:
-            embed.add_item(TextDisplay("-# {total_packs:,} total"))
+            embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
 
         embed.add_item(Separator())
         select = gen_pack_select(user)
