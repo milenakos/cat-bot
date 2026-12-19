@@ -6239,7 +6239,7 @@ async def packs(message: discord.Interaction):
 
         select = gen_pack_select(user)
         if select:
-            view.add_item(select)
+            view.add_item(ActionRow(select))
 
         buttons = []
         if bulkable_packs >= 5:
@@ -6575,7 +6575,7 @@ async def packs(message: discord.Interaction):
         embed.add_item(Separator())
         select = gen_pack_select(user)
         if select:
-            embed.add_item(select)
+            embed.add_item(ActionRow(select))
         if bulkable_packs >= 5:
             bulk_button = Button(label="Bulk Open", style=ButtonStyle.gray)
             bulk_button.callback = ask_bulk
