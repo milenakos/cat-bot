@@ -6561,7 +6561,8 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
         view.add_item(await inventory_row(user, "goldpack"))
 
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
-        embed = Container(f"## {get_emoji('goldpack')} {display_name}'s Packs")
+        if viewing_self:
+            embed = Container(f"## {get_emoji('goldpack')} {display_name}'s Packs")
 
         embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Explanation")))
         embed.add_item(TextDisplay(pack_list))
