@@ -6782,7 +6782,7 @@ async def event(message: discord.Interaction):
         view.add_item(container)
         return view
 
-    await message.response.send_message(view=await make_view(), ephemeral=True)
+    await message.response.send_message(view=await make_view())
 
 
 @bot.tree.command(description="why would anyone think a cattlepass would be a good idea (bp)")
