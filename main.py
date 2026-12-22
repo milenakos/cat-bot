@@ -2108,6 +2108,7 @@ async def play_minigame(interaction: discord.Interaction, belated: dict | None =
             modal.add_item(
                 discord.ui.Label(
                     text="Meow agressively.",
+                    description="meow/purr in any way for atleast 70 characters.",
                     component=discord.ui.TextInput(placeholder="meow mrrrp miau nyaa~ :3", min_length=69, max_length=2000, style=discord.TextStyle.long, id=67),
                 )
             )
