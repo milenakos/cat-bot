@@ -6734,6 +6734,7 @@ async def event(message: discord.Interaction):
                         profile[f"cat_{other_gift['cat_type']}"] += 1
                         profile.cat_gifts_recieved += 1
                     await profile.save()
+                    log_stats("send_gift", {"cattype": cat_type})
 
             if error:
                 await interaction.response.send_message(error, ephemeral=True)
