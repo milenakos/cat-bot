@@ -2113,7 +2113,7 @@ async def play_minigame(interaction: discord.Interaction, belated: dict | None =
                 )
             )
     start = time.time()
-    end = int(start) + 45
+    end = int(start) + 60
     modal.add_item(TextDisplay(f"-# Time's up <t:{end}:R>"))
 
     async def check_minigame(interaction: discord.Interaction) -> None:
