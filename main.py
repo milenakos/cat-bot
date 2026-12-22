@@ -6687,7 +6687,7 @@ async def event(message: discord.Interaction):
                     aiohttp.ClientSession() as session,
                     session.post(
                         "https://openrouter.ai/api/v1/decisions",
-                        headers={"Authorization": os.environ.get("OPENROUTER_API_KEY", ""), "Content-Type": "application/json"},
+                        headers={"Authorization": "Bearer " + os.environ.get("OPENROUTER_API_KEY", ""), "Content-Type": "application/json"},
                         timeout=aiohttp.ClientTimeout(total=2),
                         json={
                             "model": "perplexity/pplx-decider-flash-v1.3:free",
