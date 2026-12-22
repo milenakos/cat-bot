@@ -353,7 +353,9 @@ CREATE TABLE public.profile (
     cathub boolean DEFAULT false,
     ghost_buster boolean DEFAULT false,
     aura_tutorial_seen boolean DEFAULT false,
-    read_wrapped boolean DEFAULT false
+    read_wrapped boolean DEFAULT false,
+    pack_ice integer DEFAULT 0,
+    peppermints integer DEFAULT 0
 );
 
 ALTER TABLE public.profile OWNER TO cat_bot;
@@ -456,6 +458,26 @@ CREATE TABLE public.restore (
 
 ALTER TABLE public.restore OWNER TO cat_bot;
 
+CREATE TABLE public.gift (
+    id integer NOT NULL,
+    cat_type character varying(20) NOT NULL,
+    message character varying(200) DEFAULT ''::character varying
+);
+
+ALTER TABLE public.gift OWNER TO cat_bot;
+
+CREATE SEQUENCE public.gift_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.gift_id_seq OWNER TO cat_bot;
+
+ALTER SEQUENCE public.gift_id_seq OWNED BY public.gift.id;
+
 CREATE TABLE public.snake (
     id smallint DEFAULT 1 UNIQUE,
     active boolean DEFAULT false,
@@ -472,6 +494,8 @@ CREATE TABLE public.snake (
 ALTER TABLE public.snake OWNER TO cat_bot;
 
 
+ALTER TABLE ONLY public.gift ALTER COLUMN id SET DEFAULT nextval('public.gift_id_seq'::regclass);
+
 ALTER TABLE ONLY public.prism ALTER COLUMN id SET DEFAULT nextval('public.prism_id_seq'::regclass);
 
 ALTER TABLE ONLY public.profile ALTER COLUMN id SET DEFAULT nextval('public.profile_id_seq'::regclass);
@@ -481,6 +505,9 @@ ALTER TABLE ONLY public.reminder ALTER COLUMN id SET DEFAULT nextval('public.rem
 
 ALTER TABLE ONLY public.channel
     ADD CONSTRAINT channel_pkey PRIMARY KEY (channel_id);
+
+ALTER TABLE ONLY public.gift
+    ADD CONSTRAINT gift_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.prism
     ADD CONSTRAINT prism_pkey PRIMARY KEY (id);

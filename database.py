@@ -345,6 +345,8 @@ class Profile(catpg.Model):
     ghost_buster: bool
     aura_tutorial_seen: bool
     read_wrapped: bool
+    pack_ice: int
+    peppermints: int
 
 
 Profile.__annotations__.update({"4k": bool, "8k": bool, "???": bool})
@@ -444,6 +446,12 @@ class Restore(catpg.Model):
     guild_id: int
     user_id: int
     username: str
+
+
+class Gift(catpg.Model):
+    id: int
+    cat_type: str
+    message: str
 
 
 class Snake(catpg.Model):

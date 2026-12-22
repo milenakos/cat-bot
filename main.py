@@ -57,7 +57,7 @@ from PIL import Image
 import config
 import msg2img
 from catpg import RawSQL, _get_pool, transaction
-from database import Channel, Prism, Profile, Reminder, Restore, Server, Snake, User, WrappedProfile
+from database import Channel, Gift, Prism, Profile, Reminder, Restore, Server, Snake, User, WrappedProfile
 
 logger = logging.getLogger()
 
@@ -68,6 +68,8 @@ class PackEntry(TypedDict):
     upgrade: int
     totalvalue: int
     special: bool
+    exclusive: NotRequired[bool]
+    description: NotRequired[str]
 
 
 class SparkleEntry(TypedDict):
@@ -481,8 +483,9 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
     if global_user.tutorial_state < 10:
         # tutorial
         nav_view_data.append({"emoji": "❓", "callback": tutorial.callback, "style": ButtonStyle.green, "custom_id": "nav:tutorial"})
-    elif not profile.read_wrapped:
-        nav_view_data.append({"emoji": "♻️", "label": "2026 Wrapped", "callback": wrapped.callback, "style": ButtonStyle.red, "custom_id": "nav:wrapped"})
+    else:
+        nav_view_data.append({"emoji": "peppermint", "label": "Xmas", "callback": event.callback, "style": ButtonStyle.red, "custom_id": "nav:event"})
+    """
     elif not global_user.premium:
         # premium cta
         emo = random.choice(["👑", "💎", "✨", "🌠", "💫"])
@@ -492,6 +495,7 @@ async def nav_row(profile: Profile, current: str) -> ActionRow:
     else:
         # rain cta
         nav_view_data.append({"emoji": "☔", "url": "https://catbot.shop/"})
+    """
 
     row = ActionRow()
     for entry in nav_view_data:
@@ -603,6 +607,7 @@ def register_persistent_rows() -> None:
         ("nav:minigames", minigames),
         ("nav:tutorial", tutorial.callback),
         ("nav:wrapped", wrapped.callback),
+        ("nav:event", event.callback),
         ("nav:premium", premium),
         ("mini:casino", casino.callback),
         ("mini:fish", fish.callback),
@@ -1674,7 +1679,7 @@ async def background_loop() -> None:
         pass
 
     try:
-        if current_loop % 10 == 0:
+        if current_loop % 10 != 0:
             raise NotImplementedError
         app_info = await bot.application_info()
         approx_server_count = app_info.approximate_guild_count
@@ -1684,7 +1689,7 @@ async def background_loop() -> None:
             server_count = f"{approx_server_count / 1000:,.1f}K"
         else:
             server_count = f"{approx_server_count // 1000:,}K"
-        await bot.change_presence(activity=discord.CustomActivity(name=f"Catting in {server_count} servers"))
+        await bot.change_presence(activity=discord.CustomActivity(name=f"Feeling JOLLY in {server_count} servers"))
     except Exception:
         approx_server_count = None
 
@@ -2390,6 +2395,7 @@ async def catch_cat(message: discord.Message) -> None:
                 ):
                     do_laugh = False
                     user[f"cat_{channel.cattype}"] += 1
+                    user.peppermints += 1
                     user.total_catches += 1
                     user.last_catch = int(time.time())
                     user.last_catch_channel = message.channel.id
@@ -2864,9 +2870,9 @@ async def catch_cat(message: discord.Message) -> None:
                         config.cat_cought_rain[channel.channel_id][i] = []
                     config.cat_cought_rain[channel.channel_id][i].append(f"<@{user.user_id}>")
 
-            if random.randint(0, 7) == 0:
+            if random.randint(0, 5) == 0:
                 # shill rains
-                suffix_string += f"\n☔ get tons of cats and have fun: {get_command_mention('rain')}"
+                suffix_string += f"\n{get_emoji('peppermint')} christmas sale! -20% off {get_command_mention('rain')}"
             if random.randint(1, 20) == 1:
                 # diplay a hint/fun fact
                 suffix_string += "\n💡 " + random.choice(data.hints)
@@ -2942,6 +2948,14 @@ async def catch_cat(message: discord.Message) -> None:
 
             user[f"cat_{le_emoji}"] += silly_amount
             new_count = user[f"cat_{le_emoji}"]
+
+            # jolly!
+            user.peppermints += 1
+            peppermint_progress = user.peppermints % 50
+            if peppermint_progress == 0:
+                suffix_string += f"\n{get_emoji('peppermint')} 50/50, :gift: + {get_emoji('icepack')}! claim in {get_command_mention('event')}."
+            else:
+                suffix_string += f"\n{get_emoji('peppermint')} {peppermint_progress}/50 towards :gift: + {get_emoji('icepack')} ends <t:1798837200:R>"
 
             async def delete_cat() -> None:
                 try:
@@ -5629,7 +5643,7 @@ async def rain(message: discord.Interaction, minutes: int | None = None):
 
     button.callback = rain_modal
 
-    shopbutton = Button(emoji="🛒", label="Store", url="https://catbot.shop")
+    shopbutton = Button(emoji="🛒", label="Store (-20%!)", url="https://catbot.shop")
 
     view = LayoutView(timeout=VIEW_TIMEOUT)
     embed = Container(
@@ -6200,7 +6214,7 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
             if pack_count < 1:
                 continue
             locked = pack_name in profile.locked_packs
-            if pack["value"] < 0:
+            if pack["value"] < 0 or pack.get("exclusive"):
                 styled_name = f"__**{pack_name}**__"
             elif pack["special"]:
                 styled_name = f"***{pack_name}***"
@@ -6226,7 +6240,9 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
             pack_count = profile[pack_field(pack_name)]
             if pack_count < 1 or pack_name in profile.locked_packs:
                 continue
-            if pack["value"] < 0:
+            if pack.get("description"):
+                description = pack["description"]
+            elif pack["value"] < 0 or pack.get("exclusive"):
                 description = "Exclusive"
             elif pack["special"]:
                 description = "Special"
@@ -6282,6 +6298,7 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
     def get_pack_rewards(level: int, is_single: bool = True) -> tuple[str, int, int, str | list[str], dict[str, int]]:
         # roll outcome first, then format single-open frames or a bulk one-liner
         path: list[str] = [data.pack_data[level]["name"]]
+        is_ice = path[0] == "Ice"
         upgrades = 0
         extras: dict[str, int] = {}
         pumpkin_face: str | None = None
@@ -6344,10 +6361,14 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
 
         chosen_type, cat_emoji = rolled_type, rolled_emoji
         won_chance = chance_pct is not None and cat_amount == 1
+        frozen = False
         if chance_pct is not None and not won_chance:
-            chosen_type = "Fine"
             cat_amount = 1
-            cat_emoji = get_aura_emoji("Fine", user.cat_auras, short=True)
+            if is_ice:
+                frozen = True
+            else:
+                chosen_type = "Fine"
+                cat_emoji = get_aura_emoji("Fine", user.cat_auras, short=True)
 
         def pe(name: str) -> str:
             return get_short_emoji(name.lower() + "pack")
@@ -6359,7 +6380,8 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
             parts.extend(pe(name) for name in path[1:])
             line = " -> ".join(parts)
             if chance_pct is not None:
-                line += f" {chance_pct}% {rolled_emoji}? {'✅' if won_chance else '❌'} -> {cat_emoji} 1"
+                indicator = "✅" if won_chance else ("❄️" if frozen else "❌")
+                line += f" {chance_pct}% {rolled_emoji}? {indicator} -> {cat_emoji} 1"
             else:
                 line += f" {cat_emoji} {cat_amount:,}"
             return chosen_type, cat_amount, upgrades, line, extras
@@ -6390,7 +6412,13 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
             frames.append(current)
             for dots in (".", "..", "..."):
                 frames.append(current + dots)
-            current = frames[-1] + ("\n✅ Success!" if won_chance else "\n❌ Fail!")
+            if won_chance:
+                result = "\n✅ Success!"
+            elif frozen:
+                result = "\n❄️ Frozen!"
+            else:
+                result = "\n❌ Fail!"
+            current = frames[-1] + result
             frames.append(current)
 
         frames.append(current + f"\nYou got {cat_emoji} {cat_amount:,} {chosen_type} {plural('cat', cat_amount)}!")
@@ -6588,6 +6616,173 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
         return view
 
     await send_or_edit(interaction=message, view=await gen_main())
+
+
+@bot.tree.command(description="Exchange peppermints for gifts from other Cat Bot users!")
+async def event(message: discord.Interaction):
+    assert message.guild is not None
+    if impostor_check(message):
+        return await do_funny(message)
+    guild_id = message.guild.id
+    user_id = message.user.id
+    profile = await Profile.get_or_create(guild_id=guild_id, user_id=user_id)
+    peppermint_emoji = get_emoji("peppermint")
+
+    async def start_exchange(interaction: discord.Interaction) -> None:
+        if interaction.user.id != user_id:
+            await do_funny(interaction)
+            return
+        await profile.refresh_from_db()
+        if profile.peppermints < 50:
+            await interaction.response.send_message(f"You need atleast **50** {peppermint_emoji} peppermints to start a gift exchange!", ephemeral=True)
+            return
+        cat_options = [
+            discord.SelectOption(
+                label=f"{cat} (x{profile[f'cat_{cat}']:,})",
+                emoji=get_emoji(cat.lower() + "cat"),
+                value=cat,
+            )
+            for cat in cattypes
+            if profile[f"cat_{cat}"] > 0
+        ]
+        if not cat_options:
+            await interaction.response.send_message("You need a cat to attach to your gift!", ephemeral=True)
+            return
+
+        modal = Modal(title="Gift Exchange", timeout=VIEW_TIMEOUT)
+        modal.add_item(
+            discord.ui.Label(
+                text="A cat to gift",
+                description="Choose one cat to attach to your gift.",
+                component=discord.ui.Select(options=cat_options, id=67, min_values=1, max_values=1),
+            )
+        )
+        modal.add_item(
+            TextInput(
+                label="Message (optional)",
+                placeholder="Add a holidays greeting for whoever gets your gift!",
+                style=discord.TextStyle.paragraph,
+                required=False,
+                max_length=200,
+                id=69,
+            )
+        )
+
+        async def submit_gift(interaction: discord.Interaction) -> None:
+            if interaction.user.id != user_id:
+                await do_funny(interaction)
+                return
+            cat_item = modal.find_item(67)
+            assert isinstance(cat_item, discord.ui.Select)
+            message_item = modal.find_item(69)
+            assert isinstance(message_item, discord.ui.TextInput)
+            cat_type = cat_item.values[0] if cat_item.values else ""
+            if cat_type not in cattypes:
+                await interaction.response.send_message("Pick a cat to gift!", ephemeral=True)
+                return
+            gift_message = (message_item.value or "").strip()
+
+            try:
+                async with (
+                    aiohttp.ClientSession() as session,
+                    session.post(
+                        "https://openrouter.ai/api/v1/decisions",
+                        headers={"Authorization": os.environ.get("OPENROUTER_API_KEY", ""), "Content-Type": "application/json"},
+                        timeout=aiohttp.ClientTimeout(total=2),
+                        json={
+                            "model": "perplexity/pplx-decider-flash-v1.3:free",
+                            "state": gift_message,
+                            "questions": {
+                                "christmas_moderate": {
+                                    "type": "noul",
+                                    "instructions": "Is this an appropriate Christmas/New Years/Holidays congratulation for a Discord Cat Bot?",
+                                    "criteria": {
+                                        "true": (
+                                            "The message is nice, says congrats, and/or related to cats/christmas/presents/etc. "
+                                            "Funny messages are OK if not offensive."
+                                        ),
+                                        "false": "The message is inappropriate, rude, spam, advertising, or non-sense.",
+                                    },
+                                }
+                            },
+                        },
+                    ) as response,
+                ):
+                    data = await response.json()
+                    if data["answers"]["christmas_moderate"]["noul"] < 0.5:
+                        raise ValueError
+            except Exception:
+                gift_message = "Merry Catmas!"
+
+            error: str | None = None
+            other_gift = None
+            async with transaction() as conn:
+                profile = await Profile.get_or_create(conn, guild_id=guild_id, user_id=user_id)
+                if profile.peppermints < 50:
+                    error = f"You need **50** {peppermint_emoji} peppermints to start a gift exchange!"
+                elif profile[f"cat_{cat_type}"] < 1:
+                    error = f"You don't have any {cat_type} cats!"
+                else:
+                    other_gift = await conn.fetchrow("SELECT id, cat_type, message FROM gift ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
+                    profile.peppermints -= 50
+                    profile[f"cat_{cat_type}"] -= 1
+                    profile.cats_gifted += 1
+                    profile.pack_ice += 1
+                    await Gift.create(conn, cat_type=cat_type, message=gift_message)
+                    if other_gift:
+                        await conn.execute("DELETE FROM gift WHERE id = $1", other_gift["id"])
+                        profile[f"cat_{other_gift['cat_type']}"] += 1
+                        profile.cat_gifts_recieved += 1
+                    await profile.save()
+
+            if error:
+                await interaction.response.send_message(error, ephemeral=True)
+                return
+
+            cat_emoji = get_emoji(cat_type.lower() + "cat")
+            content = f":gift: You attached {cat_emoji} **1 {cat_type} cat** to your gift for **50** {peppermint_emoji}!\n"
+            content += f"{get_emoji('icepack')} **+1 Ice Pack**!"
+            if other_gift:
+                received_cat = other_gift["cat_type"]
+                content += f"\nYou received {get_emoji(received_cat.lower() + 'cat')} **1 {received_cat} cat** from a kind stranger!\n"
+                if other_gift["message"]:
+                    content += f">>> {other_gift['message']}"
+            else:
+                content += "\nNo gifts from other users are available right now, so your gift was added to the queue for someone else!\n"
+            view = LayoutView(timeout=VIEW_TIMEOUT)
+            button = Button(label="Again", emoji="🎁", style=ButtonStyle.green, disabled=profile.peppermints < 50)
+            button.callback = start_exchange
+            container = Container(content, ActionRow(button), accent_color=Colors.red)
+            view.add_item(container)
+            await interaction.response.send_message(view=view, ephemeral=True)
+
+        modal.on_submit = submit_gift
+        await interaction.response.send_modal(modal)
+
+    async def make_view() -> LayoutView:
+        await profile.refresh_from_db()
+        exchanges = profile.peppermints // 50
+        view = LayoutView(timeout=VIEW_TIMEOUT)
+        view.add_item(await nav_row(profile, "peppermint"))
+        container = Container(
+            f"## {peppermint_emoji} Gift Exchange",
+            "-# ends <t:1798837200:R>",
+            f"You have **{profile.peppermints:,}** {peppermint_emoji} peppermints.",
+            f"Every **50** peppermints can be exchanged for a gift from another Cat Bot user, plus {get_emoji('icepack')} **+1 Ice Pack**!",
+            f"You can start **{exchanges}** gift {plural('exchange', exchanges)} right now."
+            if exchanges
+            else f"You need **{50 - profile.peppermints % 50}** more {peppermint_emoji} peppermints for a gift exchange.",
+            f"-# *See also: Cat Bot {get_command_mention('wrapped')}*",
+            accent_color=Colors.red,
+        )
+        button = Button(label="Start Gift Exchange", emoji="🎁", style=ButtonStyle.green, disabled=exchanges < 1)
+        button.callback = start_exchange
+        shop_button = Button(label="-20% off Cat Rain!", emoji="🛒", url="https://catbot.shop")
+        container.add_item(ActionRow(button, shop_button))
+        view.add_item(container)
+        return view
+
+    await message.response.send_message(view=await make_view(), ephemeral=True)
 
 
 @bot.tree.command(description="why would anyone think a cattlepass would be a good idea (bp)")

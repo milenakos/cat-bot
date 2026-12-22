@@ -94,13 +94,23 @@
       "name": "Pumpkin",
       "value": -1,
       "totalvalue": 460,
-      "special": true
+      "special": true,
+      "description": "Exclusive (do trick or treat)"
     },
     {
       "name": "Lucky",
       "value": -1,
       "totalvalue": 1085,
-      "special": true
+      "special": true,
+      "description": "Exclusive (find scratchoff pairs)"
+    },
+    {
+      "name": "Ice",
+      "value": 30,
+      "totalvalue": 445,
+      "special": true,
+      "exclusive": true,
+      "description": "Exclusive (save fails by freezing)"
     },
     {
       "name": "Wooden",
