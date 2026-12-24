@@ -6575,6 +6575,9 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
         modal.on_submit = save_locks
         await interaction.response.send_modal(modal)
 
+    async def send_help(interaction: discord.Interaction):
+        await interaction.response.send_message(description, ephemeral=True)
+
     async def gen_main() -> LayoutView:
         view = LayoutView(timeout=VIEW_TIMEOUT)
         if viewing_self:
@@ -6582,10 +6585,16 @@ async def packs(message: discord.Interaction, person_id: discord.User | discord.
             view.add_item(await inventory_row(user, "goldpack"))
 
         pack_list, total_packs, bulkable_packs = gen_pack_list(user)
-        embed = Container(f"## {get_emoji('goldpack')} {display_name}'s Packs")
 
-        if viewing_self:
+        if viewing_self and user.packs_opened < 20:
+            embed = Container(f"## {get_emoji('goldpack')} Packs")
             embed.add_item(CollapsibleMenu(CollapsibleMenuItem(TextDisplay(description), label="Explanation")))
+        elif viewing_self:
+            help_button = Button(label="❓")
+            help_button.callback = send_help
+            embed = Container(Section(f"## {get_emoji('goldpack')} Packs", help_button))
+        else:
+            embed = Container(f"## {get_emoji('goldpack')} {display_name}'s Packs")
         embed.add_item(TextDisplay(pack_list))
         if total_packs >= 10:
             embed.add_item(TextDisplay(f"-# {total_packs:,} total"))
