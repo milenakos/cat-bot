@@ -478,6 +478,15 @@ ALTER SEQUENCE public.gift_id_seq OWNER TO cat_bot;
 
 ALTER SEQUENCE public.gift_id_seq OWNED BY public.gift.id;
 
+CREATE TABLE public.shop_claim (
+    contract_id text NOT NULL,
+    user_id bigint NOT NULL,
+    minutes integer NOT NULL,
+    claimed_at double precision NOT NULL
+);
+
+ALTER TABLE public.shop_claim OWNER TO cat_bot;
+
 CREATE TABLE public.snake (
     id smallint DEFAULT 1 UNIQUE,
     active boolean DEFAULT false,
@@ -526,6 +535,9 @@ ALTER TABLE ONLY public.server
 
 ALTER TABLE ONLY public.restore
     ADD CONSTRAINT restore_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.shop_claim
+    ADD CONSTRAINT shop_claim_pkey PRIMARY KEY (contract_id);
 
 
 

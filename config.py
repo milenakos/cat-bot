@@ -26,6 +26,9 @@ SENTRY_DSN = os.environ.get("sentry_dsn")
 # top.gg vote webhook verification secret, setting this to None disables all voting stuff
 WEBHOOK_VERIFY = os.environ.get("webhook_verify")
 
+# shared secret for the catbot.shop purchase claim API
+CATBOT_CLAIM_API_KEY = os.environ.get("CATBOT_CLAIM_API_KEY")
+
 # top.gg modern (v1) token to post stats, commands and fetch fallback votes
 TOP_GG_MODERN_TOKEN = os.environ.get("top_gg_modern_token")
 

@@ -3190,31 +3190,11 @@ async def on_message(message: discord.Message) -> None:
     # here are some automation hooks for giving out purchases and similiar
     if config.RAIN_CHANNEL_ID and message.channel.id == config.RAIN_CHANNEL_ID and text.lower().startswith("cat!rain"):
         arguements = text.split(" ")
-        user = await User.get_or_create(user_id=int(arguements[1]))
-        rain_duration = arguements[2]
-        if not user.rain_minutes:
-            user.rain_minutes = 0
-
-        user.rain_minutes += int(rain_duration)
-        user.rain_minutes_bought += int(rain_duration)
-        user.premium = True
-        await user.save()
-
-        await _get_pool().execute("REFRESH MATERIALIZED VIEW CONCURRENTLY user_sums_mv;")
+        rain_duration = int(arguements[2])
+        await grant_rain_purchase(int(arguements[1]), rain_duration)
 
         # try to dm the user the thanks msg
-        try:
-            person = await fetch_dm_channel(user)
-            await person.send(
-                f"""**You have recieved {rain_duration} minutes of Cat Rain!** ☔
-
-Thanks for your support!
-You can start a rain with `/rain`. By buying you also get access to `/supporter` commands as well as a role in [our Discord server](<https://discord.gg/staring>)!
-
-Enjoy your goods!"""
-            )
-        except Exception:
-            pass
+        await send_purchase_dm(int(arguements[1]), rain_duration)
 
         return
 
@@ -12316,6 +12296,87 @@ async def owner_copy(ctx: commands.Context, from_ref: str, to_ref: str) -> None:
     )
 
 
+async def send_purchase_dm(user_id: int, minutes: int) -> None:
+    await try_dm(
+        user_id,
+        f"""**You have recieved {minutes} minutes of Cat Rain!** ☔
+
+Thanks for your support!
+You can start a rain with `/rain`. By buying you also get access to `/supporter` commands as well as a role in [our Discord server](<https://discord.gg/staring>)!
+
+Enjoy your goods!""",
+    )
+
+
+async def grant_rain_purchase(user_id: int, minutes: int, contract_id: str | None = None) -> tuple[int, bool] | None:
+    async with transaction() as conn:
+        if contract_id and not await conn.fetchval(
+            "INSERT INTO shop_claim (contract_id, user_id, minutes, claimed_at) VALUES ($1, $2, $3, $4) "
+            "ON CONFLICT (contract_id) DO NOTHING RETURNING contract_id",
+            contract_id,
+            user_id,
+            minutes,
+            time.time(),
+        ):
+            if not await conn.fetchval("SELECT 1 FROM shop_claim WHERE contract_id = $1 AND user_id = $2 AND minutes = $3", contract_id, user_id, minutes):
+                return None
+            return (await User.get_or_create(conn, user_id=user_id)).rain_minutes or 0, True
+
+        user = await User.get_or_create(conn, user_id=user_id)
+        user.rain_minutes = (user.rain_minutes or 0) + minutes
+        user.rain_minutes_bought += minutes
+        user.premium = True
+        await user.save()
+
+    try:
+        await _get_pool().execute("REFRESH MATERIALIZED VIEW CONCURRENTLY user_sums_mv;")
+    except Exception:
+        logger.exception("failed to refresh user_sums_mv after crediting a shop purchase")
+
+    return user.rain_minutes, False
+
+
+async def shop_claim(request: web.Request) -> web.Response:
+    if not (api_key := config.CATBOT_CLAIM_API_KEY):
+        return web.json_response({"ok": False, "error": "claim endpoint not configured"}, status=503)
+    if not hmac.compare_digest(request.headers.get("X-API-Key", ""), api_key):
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+
+    try:
+        payload = await request.json()
+        contract_id = payload.get("contract_id")
+        user_id = payload.get("user_id")
+        minutes = payload.get("minutes")
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid json"}, status=400)
+
+    if not isinstance(contract_id, str) or not contract_id.strip() or len(contract_id) > 128:
+        return web.json_response({"ok": False, "error": "invalid contract_id"}, status=400)
+    if type(user_id) is not int or user_id <= 0:
+        return web.json_response({"ok": False, "error": "invalid user_id"}, status=400)
+    if type(minutes) is not int or not 1 <= minutes <= 1440:
+        return web.json_response({"ok": False, "error": "invalid minutes"}, status=400)
+
+    contract_id = contract_id.strip()
+    try:
+        result = await grant_rain_purchase(user_id, minutes, contract_id)
+    except Exception:
+        logger.exception("shop claim failed for contract %s", contract_id)
+        return web.json_response({"ok": False, "error": "internal error"}, status=500)
+
+    if result is None:
+        return web.json_response({"ok": False, "error": "contract conflict"}, status=409)
+
+    rain_minutes, duplicate = result
+    if not duplicate:
+        bot.loop.create_task(send_purchase_dm(user_id, minutes))
+
+    return web.json_response(
+        {"ok": True, "credited": not duplicate, "duplicate": duplicate, "user_id": user_id, "minutes": minutes, "rain_minutes": rain_minutes},
+        status=200,
+    )
+
+
 async def discord_webhook(request: web.Request) -> web.Response:
     # verify signature
     try:
@@ -12756,7 +12817,7 @@ async def setup(bot2: commands.AutoShardedBot) -> None:
 
     config.SOFT_RESTART_TIME = time.time()
 
-    if config.WEBHOOK_VERIFY and (not config.CLUSTERING or config.CLUSTERING_ZERO):
+    if (config.WEBHOOK_VERIFY or config.CATBOT_CLAIM_API_KEY) and (not config.CLUSTERING or config.CLUSTERING_ZERO):
         app = web.Application()
         app.add_routes(
             [
@@ -12768,6 +12829,7 @@ async def setup(bot2: commands.AutoShardedBot) -> None:
                 web.get("/w/{profile_id}.json", wrapped_embed),
                 web.get("/profile/{profile_id}.json", profile_embed),
                 web.post("/hook", discord_webhook),
+                web.post("/shop/claim", shop_claim),
             ]
         )
         vote_server = web.AppRunner(app)
