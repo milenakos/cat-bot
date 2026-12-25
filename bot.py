@@ -17,6 +17,8 @@
 import asyncio
 import importlib
 import logging
+import random
+import signal
 import sys
 import time
 
@@ -38,6 +40,9 @@ handler = logging.StreamHandler()
 handler.setLevel(logging.INFO)
 logger.addHandler(handler)
 log_level = logging.INFO
+
+DB_CONNECT_BASE_DELAY_SECONDS = 1.0
+DB_CONNECT_MAX_DELAY_SECONDS = 30.0
 
 try:
     # this is a messy closed source script which injects into logging module to do statistics
@@ -113,11 +118,34 @@ bot = commands.AutoShardedBot(
 listener_conn: None | asyncpg.connection.Connection = None
 
 
+async def connect_database() -> None:
+    attempt = 0
+    delay = DB_CONNECT_BASE_DELAY_SECONDS
+    while True:
+        attempt += 1
+        try:
+            await database.connect()
+            if attempt > 1:
+                logger.info("Connected to database after %d attempts", attempt)
+            return
+        except Exception as exc:
+            sleep_for = delay + random.uniform(0, delay * 0.5)
+            logger.warning(
+                "Database connection failed (attempt %d): %s: %s; retrying in %.1fs",
+                attempt,
+                type(exc).__name__,
+                exc,
+                sleep_for,
+            )
+            await asyncio.sleep(sleep_for)
+            delay = min(delay * 2, DB_CONNECT_MAX_DELAY_SECONDS)
+
+
 @bot.event
 async def setup_hook() -> None:
     global listener_conn
 
-    await database.connect()
+    await connect_database()
     if config.CLUSTERING:
         listener_conn = await catpg._get_pool().acquire()
         await listener_conn.add_listener("restarts", reload_call)
@@ -152,6 +180,12 @@ async def shutdown() -> None:
 
 bot.cat_bot_reload_hook = reload  # type: ignore
 
+
+def handle_sigterm(signum, frame) -> None:
+    raise KeyboardInterrupt
+
+
+signal.signal(signal.SIGTERM, handle_sigterm)
 
 try:
     config.HARD_RESTART_TIME = time.time()
