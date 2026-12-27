@@ -12332,6 +12332,8 @@ You can start a rain with `/rain`. By buying you also get access to `/supporter`
 
 Enjoy your goods!""",
     )
+    ch = bot.get_partial_messageable(config.RAIN_CHANNEL_ID)
+    await ch.send(f"{user_id} purchased {minutes}m of rain")
 
 
 async def grant_rain_purchase(user_id: int, minutes: int, contract_id: str | None = None) -> tuple[int, bool] | None:
