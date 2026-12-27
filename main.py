@@ -1396,7 +1396,7 @@ async def resolve_reminder_guild_name(guild_id: int) -> str:
 async def send_quest_reminders(quest_type: str, start_time: int) -> None:
     reminder_count = 0
     while True:
-        record = await _get_pool().fetchrow(
+        records = await _get_pool().fetch(
             f"""
             WITH due AS (
                 SELECT id
@@ -1405,7 +1405,7 @@ async def send_quest_reminders(quest_type: str, start_time: int) -> None:
                     AND (({quest_type}_cooldown != 0 AND {quest_type}_cooldown + 43200 < $1)
                     OR (reminder_{quest_type} > 1 AND reminder_{quest_type} < $1))
                 ORDER BY reminder_{quest_type}
-                LIMIT 1
+                LIMIT $2
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE profile AS p
@@ -1415,36 +1415,38 @@ async def send_quest_reminders(quest_type: str, start_time: int) -> None:
             RETURNING p.*
             """,
             start_time,
+            100,
         )
-        if not record:
+        if not records:
             break
-        user = Profile(record)
-        await asyncio.sleep(0.2)
+        for record in records:
+            user = Profile(record)
+            await asyncio.sleep(0.2)
 
-        await refresh_quests(user)
-        await user.refresh_from_db()
+            await refresh_quests(user)
+            await user.refresh_from_db()
 
-        quest_data = config.battle["quests"][quest_type][user[f"{quest_type}_quest"]]
+            quest_data = config.battle["quests"][quest_type][user[f"{quest_type}_quest"]]
 
-        embed = discord.Embed(
-            title=f"{get_emoji(quest_data['emoji'])} {quest_data['title']}",
-            description=f"Reward: **{user[f'{quest_type}_reward']}** XP",
-            color=Colors.green,
-        )
+            embed = discord.Embed(
+                title=f"{get_emoji(quest_data['emoji'])} {quest_data['title']}",
+                description=f"Reward: **{user[f'{quest_type}_reward']}** XP",
+                color=Colors.green,
+            )
 
-        view = View(timeout=VIEW_TIMEOUT)
-        jump_button = Button(label="Jump", url=f"https://discord.com/channels/{user.guild_id}")
-        view.add_item(jump_button)
+            view = View(timeout=VIEW_TIMEOUT)
+            jump_button = Button(label="Jump", url=f"https://discord.com/channels/{user.guild_id}")
+            view.add_item(jump_button)
 
-        guild_name = await resolve_reminder_guild_name(user.guild_id)
+            guild_name = await resolve_reminder_guild_name(user.guild_id)
 
-        try:
-            user_user = await User.get_or_create(user_id=user.user_id)
-            user_dm = await fetch_dm_channel(user_user)
-            await user_dm.send(f"A new quest is available in {guild_name}!", embed=embed, view=view)
-        except Exception:
-            pass
-        reminder_count += 1
+            try:
+                user_user = await User.get_or_create(user_id=user.user_id)
+                user_dm = await fetch_dm_channel(user_user)
+                await user_dm.send(f"A new quest is available in {guild_name}!", embed=embed, view=view)
+            except Exception:
+                pass
+            reminder_count += 1
 
     log_stats("reminders", {"type": quest_type}, reminder_count)
 
@@ -1452,14 +1454,14 @@ async def send_quest_reminders(quest_type: str, start_time: int) -> None:
 async def send_season_reminders(start_time: int) -> None:
     reminder_count = 0
     while True:
-        record = await _get_pool().fetchrow(
+        records = await _get_pool().fetch(
             """
             WITH due AS (
                 SELECT id
                 FROM profile
                 WHERE reminders_enabled = true AND reminder_season != 0 AND reminder_season < $1
                 ORDER BY reminder_season
-                LIMIT 1
+                LIMIT $2
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE profile AS p
@@ -1469,30 +1471,32 @@ async def send_season_reminders(start_time: int) -> None:
             RETURNING p.*
             """,
             start_time,
+            100,
         )
-        if not record:
+        if not records:
             break
-        user = Profile(record)
-        await asyncio.sleep(0.2)
+        for record in records:
+            user = Profile(record)
+            await asyncio.sleep(0.2)
 
-        await refresh_quests(user)
-        await user.refresh_from_db()
+            await refresh_quests(user)
+            await user.refresh_from_db()
 
-        view = View(timeout=1)
-        jump_button = Button(label="Jump", url=f"https://discord.com/channels/{user.guild_id}")
-        view.add_item(jump_button)
+            view = View(timeout=1)
+            jump_button = Button(label="Jump", url=f"https://discord.com/channels/{user.guild_id}")
+            view.add_item(jump_button)
 
-        guild_name = await resolve_reminder_guild_name(user.guild_id)
-        try:
-            user_user = await User.get_or_create(user_id=user.user_id)
-            user_dm = await fetch_dm_channel(user_user)
-            await user_dm.send(
-                f"A new Cattlepass season has started in {guild_name}! {get_command_mention('battlepass')}",
-                view=view,
-            )
-        except Exception:
-            pass
-        reminder_count += 1
+            guild_name = await resolve_reminder_guild_name(user.guild_id)
+            try:
+                user_user = await User.get_or_create(user_id=user.user_id)
+                user_dm = await fetch_dm_channel(user_user)
+                await user_dm.send(
+                    f"A new Cattlepass season has started in {guild_name}! {get_command_mention('battlepass')}",
+                    view=view,
+                )
+            except Exception:
+                pass
+            reminder_count += 1
 
     log_stats("reminders", {"type": "season"}, reminder_count)
 
@@ -1500,14 +1504,14 @@ async def send_season_reminders(start_time: int) -> None:
 async def send_weekly_reminders(start_time: int) -> None:
     reminder_count = 0
     while True:
-        record = await _get_pool().fetchrow(
+        records = await _get_pool().fetch(
             """
             WITH due AS (
                 SELECT id
                 FROM profile
                 WHERE reminders_enabled = true AND reminder_weekly != 0 AND reminder_weekly < $1
                 ORDER BY reminder_weekly
-                LIMIT 1
+                LIMIT $2
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE profile AS p
@@ -1517,40 +1521,42 @@ async def send_weekly_reminders(start_time: int) -> None:
             RETURNING p.*
             """,
             start_time,
+            100,
         )
-        if not record:
+        if not records:
             break
-        user = Profile(record)
-        await asyncio.sleep(0.2)
+        for record in records:
+            user = Profile(record)
+            await asyncio.sleep(0.2)
 
-        await refresh_quests(user)
-        await user.refresh_from_db()
+            await refresh_quests(user)
+            await user.refresh_from_db()
 
-        if not user.weekly_quest:
-            continue
+            if not user.weekly_quest:
+                continue
 
-        quest_data = config.battle["quests"]["weekly"][user.weekly_quest]
-        title = quest_data["title"]
-        if user.weekly_quest == "bonus":
-            title = "Complete 2 bonus minigames"
-        embed = discord.Embed(
-            title=f"{get_emoji(quest_data['emoji'])} {title}",
-            description=f"Reward: **2000** XP + 1 {get_emoji('luckypack')} Lucky pack",
-            color=Colors.green,
-        )
+            quest_data = config.battle["quests"]["weekly"][user.weekly_quest]
+            title = quest_data["title"]
+            if user.weekly_quest == "bonus":
+                title = "Complete 2 bonus minigames"
+            embed = discord.Embed(
+                title=f"{get_emoji(quest_data['emoji'])} {title}",
+                description=f"Reward: **2000** XP + 1 {get_emoji('luckypack')} Lucky pack",
+                color=Colors.green,
+            )
 
-        view = View(timeout=1)
-        jump_button = Button(label="Jump", url=f"https://discord.com/channels/{user.guild_id}")
-        view.add_item(jump_button)
+            view = View(timeout=1)
+            jump_button = Button(label="Jump", url=f"https://discord.com/channels/{user.guild_id}")
+            view.add_item(jump_button)
 
-        guild_name = await resolve_reminder_guild_name(user.guild_id)
-        try:
-            user_user = await User.get_or_create(user_id=user.user_id)
-            user_dm = await fetch_dm_channel(user_user)
-            await user_dm.send(f"A new weekly quest is available in {guild_name}!", embed=embed, view=view)
-        except Exception:
-            pass
-        reminder_count += 1
+            guild_name = await resolve_reminder_guild_name(user.guild_id)
+            try:
+                user_user = await User.get_or_create(user_id=user.user_id)
+                user_dm = await fetch_dm_channel(user_user)
+                await user_dm.send(f"A new weekly quest is available in {guild_name}!", embed=embed, view=view)
+            except Exception:
+                pass
+            reminder_count += 1
 
     log_stats("reminders", {"type": "weekly"}, reminder_count)
 
@@ -1664,7 +1670,7 @@ async def background_loop() -> None:
     reactions_ratelimit = {}
     temp_message_queue.clear()
 
-    for store in (catchcooldown, fakecooldown, customcatcooldown, casino_lock, fish_lock, temp_catches_storage, temp_spawns_storage):
+    for store in (catchcooldown, fakecooldown, customcatcooldown, casino_lock, fish_lock, temp_catches_storage, temp_spawns_storage, temp_message_storage):
         store.expire(time.time())
 
     # clean up anything older than 5 minutes
@@ -1753,7 +1759,7 @@ async def background_loop() -> None:
         bot.loop.create_task(update_snake(snake_data))
 
     # refresh materialized view
-    await _get_pool().execute("REFRESH MATERIALIZED VIEW CONCURRENTLY profile_sums_mv;")
+    # await _get_pool().execute("REFRESH MATERIALIZED VIEW CONCURRENTLY profile_sums_mv;")
 
     # revive dead catch loops
     counter = 0
@@ -1764,47 +1770,67 @@ async def background_loop() -> None:
     log_stats("revived", {}, counter)
 
     # THIS IS CONSENTUAL AND TURNED OFF BY DEFAULT DONT BAN ME
-    #
-    # i wont go into the details of this because its a complicated mess which took me like solid 30 minutes of planning
-    #
     # vote reminders
     reminder_count = 0
     start_time = int(time.time())
     while True:
-        user = await User.collect(
-            f"vote_time_topgg != 0 AND vote_time_topgg + 43200 < {start_time} AND reminder_vote != 0 AND reminder_vote < {start_time} "
-            + 'AND EXISTS(SELECT 1 FROM profile WHERE profile.user_id = "user".user_id AND reminders_enabled = true) LIMIT 1',
-        )
-        if not user or not user[0]:
-            break
-        user = user[0]
-        await asyncio.sleep(0.2)
-
-        view = View(timeout=VIEW_TIMEOUT)
-        button = Button(
-            emoji=get_emoji("topgg"),
-            label=random.choice(data.vote_button_texts),
-            url="https://top.gg/bot/966695034340663367/vote",
-        )
-        view.add_item(button)
-
-        try:
-            user_dm = await fetch_dm_channel(user)
-            await user_dm.send(
-                "You can vote now!" if user.vote_streak < 10 else f"Vote now to keep your {user.vote_streak} streak going!",
-                view=view,
+        records = await _get_pool().fetch(
+            """
+            WITH due AS (
+                SELECT u.user_id
+                FROM "user" AS u
+                WHERE u.vote_time_topgg != 0
+                    AND u.vote_time_topgg + 43200 < $1
+                    AND u.reminder_vote != 0
+                    AND u.reminder_vote < $1
+                    AND EXISTS (
+                        SELECT 1 FROM profile p
+                        WHERE p.user_id = u.user_id AND p.reminders_enabled = true
+                    )
+                ORDER BY u.reminder_vote
+                LIMIT $2
+                FOR UPDATE OF u SKIP LOCKED
             )
-        except Exception:
-            pass
+            UPDATE "user" AS u
+            SET reminder_vote = 0
+            FROM due
+            WHERE u.user_id = due.user_id
+            RETURNING u.*
+            """,
+            start_time,
+            100,
+        )
+        if not records:
+            break
+        for record in records:
+            user = User(record)
+            await asyncio.sleep(0.2)
 
-        next_reminder = int(time.time()) + 12 * 3600
-        streak_expires = user.vote_time_topgg + get_streak_extend_time(user.vote_streak) * 3600
-        if user.vote_streak > 20 and next_reminder < streak_expires:
-            user.reminder_vote = next_reminder
-        else:
-            user.reminder_vote = 0
-        reminder_count += 1
-        await user.save()
+            view = View(timeout=VIEW_TIMEOUT)
+            button = Button(
+                emoji=get_emoji("topgg"),
+                label=random.choice(data.vote_button_texts),
+                url="https://top.gg/bot/966695034340663367/vote",
+            )
+            view.add_item(button)
+
+            try:
+                user_dm = await fetch_dm_channel(user)
+                await user_dm.send(
+                    "You can vote now!" if user.vote_streak < 10 else f"Vote now to keep your {user.vote_streak} streak going!",
+                    view=view,
+                )
+            except Exception:
+                pass
+
+            next_reminder = int(time.time()) + 12 * 3600
+            streak_expires = user.vote_time_topgg + get_streak_extend_time(user.vote_streak) * 3600
+            if user.vote_streak > 20 and next_reminder < streak_expires:
+                user.reminder_vote = next_reminder
+            else:
+                user.reminder_vote = 0
+            reminder_count += 1
+            await user.save()
 
     log_stats("reminders", {"type": "vote"}, reminder_count)
 
