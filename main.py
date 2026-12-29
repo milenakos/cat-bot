@@ -3020,7 +3020,7 @@ async def catch_cat(message: discord.Message) -> None:
                         if button:
                             view.add_item(ActionRow(button))
                         try:
-                            _ = await asyncio.wait_for(temp_message_queue[cat_temp].get(), timeout=3)
+                            _ = await asyncio.wait_for(temp_message_queue[cat_temp].get(), timeout=10)
                         except TimeoutError:
                             pass
                         result = await cat_spawn.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
