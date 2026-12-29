@@ -967,6 +967,7 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
 
     # progress
     current_xp = None
+    streak_data = None
     if user.catch_quest == quest:
         if user.catch_cooldown != 0:
             return user
@@ -990,9 +991,14 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
         if voted_at.weekday() >= 4:
             user.vote_reward *= 2
 
-        streak_data = get_streak_reward(global_user.vote_streak)
-        if streak_data["reward"]:
+        if user.vote_streak_claimed > global_user.vote_streak:
+            user.vote_streak_claimed = 0
+
+        reward_streak = global_user.vote_streak - global_user.vote_streak % 5
+        streak_data = get_streak_reward(reward_streak)
+        if streak_data["reward"] and reward_streak > user.vote_streak_claimed:
             user[f"pack_{streak_data['reward']}"] += 1
+        user.vote_streak_claimed = max(user.vote_streak_claimed, reward_streak)
 
         user.casino_balance += 100
 
@@ -1096,6 +1102,7 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
             quest_data,
             current_xp - old_xp,
             new_level_text,
+            streak_data,
         )
 
     else:
@@ -1109,6 +1116,7 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
             quest_data,
             current_xp - old_xp,
             level_text,
+            streak_data,
         )
 
     if is_belated:
@@ -1132,7 +1140,14 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
 
 
 async def progress_embed(
-    user: Profile, level_data: LevelData, current_xp: int, old_xp: int, quest_data: dict, diff: int, level_text: str
+    user: Profile,
+    level_data: LevelData,
+    current_xp: int,
+    old_xp: int,
+    quest_data: dict,
+    diff: int,
+    level_text: str,
+    streak_data: dict | None = None,
 ) -> discord.ui.Container:
     percentage_before = int(old_xp / level_data["xp"] * 10)
     percentage_after = int(current_xp / level_data["xp"] * 10)
@@ -1154,9 +1169,7 @@ async def progress_embed(
         case _:
             reward_text = get_emoji(level_data["reward"].lower() + "pack")
 
-    global_user = await User.get_or_create(user_id=user.user_id)
-    streak_data = get_streak_reward(global_user.vote_streak)
-    if streak_data["reward"] and "top.gg" in quest_data["title"]:
+    if streak_data and streak_data["reward"] and "top.gg" in quest_data["title"]:
         streak_reward = f"\n🔥 **Streak Bonus!** +1 {streak_data['emoji']} {streak_data['reward'].capitalize()} pack"
     elif quest_data in config.battle["quests"]["weekly"].values():
         streak_reward = f"\n🍀 **Weekly Quest!** +1 {get_emoji('luckypack')} Lucky pack!"
