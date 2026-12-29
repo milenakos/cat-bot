@@ -2272,6 +2272,7 @@ async def belated_window_task(
     catch_confirm: discord.Message | None,
     is_rain: bool = False,
     entry: dict | None = None,
+    catch_confirm_task: asyncio.Task | None = None,
 ) -> None:
     belated_pre = entry if entry is not None else config.belated_catchers.get(msg.channel.id, {})
     if full_event := belated_pre.get("full_event"):
@@ -2296,6 +2297,12 @@ async def belated_window_task(
     assert isinstance(belated, dict)
     eligible_catchers = belated["late_catchers"].copy()
     catchers = eligible_catchers[1:]
+
+    if catch_confirm_task is not None:
+        try:
+            catch_confirm = await catch_confirm_task
+        except Exception:
+            catch_confirm = None
 
     log_stats("late_catchers", {"count": str(len(catchers))})
 
@@ -3033,11 +3040,10 @@ async def catch_cat(message: discord.Message) -> None:
             belated_entry["late_rain"] = belated_is_rain
 
             async def send_confirm() -> discord.Message | None:
-                nonlocal suffix_string
                 try:
                     assert le_emoji is not None
 
-                    suffix_string = suffix_string.rstrip().replace("\n", "\n-# ")
+                    suffix_string_fmt = suffix_string.rstrip().replace("\n", "\n-# ")
 
                     catch_text = (
                         coughstring.replace("{username}", message.author.name.replace("_", "\\_"))
@@ -3046,7 +3052,7 @@ async def catch_cat(message: discord.Message) -> None:
                         .replace("{count}", f"{new_count:,}")
                         .replace("{cats}", plural("cat", new_count))
                         .replace("{time}", caught_time[:-1])
-                        + suffix_string
+                        + suffix_string_fmt
                     )
 
                     if is_rain_catch:
@@ -3091,18 +3097,19 @@ async def catch_cat(message: discord.Message) -> None:
 
             await user.save()
 
+            confirm_task = bot.loop.create_task(send_confirm())
             if server.legacy_catching:
-                await asyncio.gather(delete_cat(), send_confirm())
+                bot.loop.create_task(delete_cat())
             else:
-                result = await send_confirm()
                 bot.loop.create_task(
                     belated_window_task(
                         send_target.get_partial_message(cat_temp),
                         1 if belated_is_rain else 5,
                         bonus_chance,
-                        result,
+                        None,
                         is_rain=is_rain_catch,
                         entry=belated_entry,
+                        catch_confirm_task=confirm_task,
                     )
                 )
 
