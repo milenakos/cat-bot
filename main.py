@@ -2775,7 +2775,8 @@ async def catch_cat(message: discord.Message) -> None:
                     suffix_string += f"\n☔{get_emoji('catnip')} Catnip started a short rain! 10 cats will spawn."
                     config.cat_cought_rain[channel.channel_id] = {}
                     config.rain_starter[channel.channel_id] = message.author.id
-                    bot.loop.create_task(rain_recovery_loop(channel))
+                    await channel.save()
+                    bot.loop.create_task(rain_recovery_loop(channel.channel_id))
 
                 chance = random.random() * 100
                 if purr_all_hit:
@@ -2904,7 +2905,8 @@ async def catch_cat(message: discord.Message) -> None:
                                 decided_time = 6
                                 channel.rain_should_end = int(time.time() + decided_time)
                                 channel.yet_to_spawn = int(time.time() + decided_time + 10)
-                            bot.loop.create_task(rain_recovery_loop(channel))
+                            await channel.save()
+                            bot.loop.create_task(rain_recovery_loop(channel.channel_id))
 
                 boost_icon = get_aura_emoji(le_old_emoji, user.cat_auras)
                 prism_icon = get_emoji("prism")
@@ -3053,10 +3055,11 @@ async def catch_cat(message: discord.Message) -> None:
                         view.add_item(TextDisplay(catch_text))
                         if button:
                             view.add_item(ActionRow(button))
-                        try:
-                            _ = await asyncio.wait_for(temp_message_queue[cat_temp].get(), timeout=10)
-                        except TimeoutError:
-                            pass
+                        if cat_temp in temp_message_storage:
+                            try:
+                                _ = await asyncio.wait_for(temp_message_queue[cat_temp].get(), timeout=10)
+                            except TimeoutError:
+                                pass
                         result = await cat_spawn.edit(view=view, allowed_mentions=discord.AllowedMentions.none())
                         return result
 
@@ -5316,7 +5319,10 @@ async def shareprofile(message: discord.Interaction):
     await message.response.send_message(f"https://catbot.link/{profile.id}", ephemeral=True)
 
 
-async def rain_recovery_loop(channel: Channel) -> None:
+async def rain_recovery_loop(channel_id: int) -> None:
+    channel = await Channel.get_or_none(channel_id=channel_id)
+    if not channel:
+        return
     log_stats("rain_start", {"cats": str(channel.cat_rains)})
     while True:
         await asyncio.sleep(5)
@@ -5325,9 +5331,6 @@ async def rain_recovery_loop(channel: Channel) -> None:
             break
         if channel.cat_rains and not channel.cat and time.time() - channel.rain_should_end > 5:
             await spawn_cat(channel.channel_id)
-            channel.cat_rains -= 1
-            await channel.save()
-            await announce_rain_remaining(channel.channel_id, channel.cat_rains)
 
 
 def build_rain_summary_view(text: str, starter_id: int, guild_id: int, thankable: bool) -> LayoutView:
@@ -5637,7 +5640,7 @@ async def rain(message: discord.Interaction, minutes: int | None = None):
         config.cat_cought_rain[channel.channel_id] = {}
         config.rain_starter[channel.channel_id] = interaction.user.id if not anon else 0
         await spawn_cat(interaction.channel.id)
-        await rain_recovery_loop(channel)
+        await rain_recovery_loop(channel.channel_id)
 
     async def rain_modal(interaction: discord.Interaction) -> None:
         modal = RainModal()
