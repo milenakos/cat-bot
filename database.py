@@ -210,6 +210,7 @@ class Profile(catpg.Model):
     vote_reward: int
     vote_cooldown: int
     vote_streak_claimed: int
+    last_battlepass: int
     catch_quest: str
     catch_progress: int
     catch_cooldown: int

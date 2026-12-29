@@ -641,6 +641,18 @@ def register_persistent_rows() -> None:
     persistent.add_item(row)
     bot.add_view(persistent)
 
+    vote_persistent = View(timeout=None)
+    vote_persistent._catbot_persistent_rows = True  # type: ignore
+    vote_persistent.add_item(
+        Select(
+            "vote:claim",
+            placeholder="Choose a server to claim in...",
+            options=[discord.SelectOption(label="placeholder", value="0")],
+            on_select=claim_vote_from_dm,
+        )
+    )
+    bot.add_view(vote_persistent)
+
 
 # this is some common code which is run whether someone gets an achievement
 async def achemb(
@@ -999,6 +1011,7 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
         if streak_data["reward"] and reward_streak > user.vote_streak_claimed:
             user[f"pack_{streak_data['reward']}"] += 1
         user.vote_streak_claimed = max(user.vote_streak_claimed, reward_streak)
+        user.last_battlepass = int(time.time())
 
         user.casino_balance += 100
 
@@ -1124,14 +1137,22 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
     elif bot.user and user.user_id == bot.user.id:
         embed_progress.add_item(TextDisplay("-# im so good at this"))
 
+    view = LayoutView(timeout=1)
+    view.add_item(TextDisplay(f"<@{user.user_id}>"))
+    for embed in level_complete_embeds:
+        view.add_item(embed)
+    view.add_item(embed_progress)
+
+    if isinstance(message, discord.Interaction) and message.guild is None:
+        if message.response.is_done():
+            await message.followup.send(view=view)
+        else:
+            await message.response.send_message(view=view)
+        return user
+
     assert isinstance(message.channel, GuildMessageable)
     server = await Server.get_or_create(server_id=user.guild_id)
     if await check_channel_setupped(server, message.channel):
-        view = LayoutView(timeout=1)
-        view.add_item(TextDisplay(f"<@{user.user_id}>"))
-        for embed in level_complete_embeds:
-            view.add_item(embed)
-        view.add_item(embed_progress)
         if await is_rain_active(message.channel.id) and await try_dm(user.user_id, view=view):
             return user
         await message.channel.send(view=view)
@@ -6821,6 +6842,8 @@ async def battlepass(message: discord.Interaction):
         return await do_funny(message)
     current_mode = ""
     user = await Profile.get_or_create(guild_id=message.guild.id, user_id=message.user.id)
+    user.last_battlepass = int(time.time())
+    await user.save()
     global_user = await User.get_or_create(user_id=message.user.id)
 
     async def toggle_reminders(interaction: discord.Interaction) -> None:
@@ -12474,6 +12497,50 @@ async def recieve_vote(request: web.Request) -> web.Response:
     return web.Response(text="ok", status=200)
 
 
+async def get_vote_claim_options(user_id: int) -> list[discord.SelectOption]:
+    rows = await _get_pool().fetch(
+        """
+        SELECT p.guild_id, s.name
+        FROM profile p
+        LEFT JOIN server s ON s.server_id = p.guild_id
+        WHERE p.user_id = $1 AND GREATEST(p.last_battlepass, p.vote_cooldown) > $2
+        ORDER BY GREATEST(p.last_battlepass, p.vote_cooldown) DESC
+        LIMIT 100
+        """,
+        user_id,
+        int(time.time()) - 7 * 86400,
+    )
+    options = []
+    for row in rows:
+        guild = bot.get_guild(row["guild_id"])
+        name = guild.name if guild else row["name"]
+        if not name:
+            continue
+        options.append(discord.SelectOption(label=name[:100], value=str(row["guild_id"])))
+        if len(options) == 25:
+            break
+    return options
+
+
+async def claim_vote_from_dm(interaction: discord.Interaction, value: str | list[str]) -> None:
+    assert isinstance(value, str)
+    guild_id = int(value)
+    await interaction.response.defer()
+
+    global_user = await User.get_or_create(user_id=interaction.user.id)
+    if global_user.vote_time_topgg + 12 * 3600 <= time.time():
+        await interaction.followup.send("You haven't voted recently!")
+        return
+
+    user = await Profile.get_or_create(guild_id=guild_id, user_id=interaction.user.id)
+    await refresh_quests(user)
+    if user.vote_cooldown != 0:
+        await interaction.followup.send("You've already claimed your vote rewards in that server!")
+        return
+
+    await progress(interaction, user, "vote", refetch=False)
+
+
 async def do_vote(user: User, created_at: float) -> None:
     extend_time = get_streak_extend_time(user.vote_streak)
 
@@ -12527,17 +12594,23 @@ async def do_vote(user: User, created_at: float) -> None:
     await user.save()
 
     try:
-        await channeley.send(
-            "\n".join(
-                [
-                    "Thanks for voting! To claim your rewards, run `/battlepass` in every server you want.",
-                    f"You can vote again <t:{int(created_at) + 43200}:R>.",
-                    "",
-                    f":fire: **Streak:** {user.vote_streak:,}{top_text} expires <t:{int(created_at) + extend_time * 3600}:R>{freeze_note}",
-                    f"{streak_progress}",
-                ]
-            ),
-        )
+        lines = [
+            "Thanks for voting!",
+            "",
+            f"You can vote again <t:{int(created_at) + 43200}:R>.",
+            "",
+            f":fire: **Streak:** {user.vote_streak:,}{top_text} expires <t:{int(created_at) + extend_time * 3600}:R>{freeze_note}",
+            f"{streak_progress}",
+        ]
+        options = await get_vote_claim_options(user.user_id)
+        if options:
+            lines[1] = "Select servers to claim your rewards in below! (or run `/battlepass` in them)"
+            view = View(timeout=VIEW_TIMEOUT)
+            view.add_item(Select("vote:claim", "Choose a server to claim in...", options, claim_vote_from_dm))
+            await channeley.send("\n".join(lines), view=view)
+        else:
+            lines[1] = "To claim your rewards, run `/battlepass` in every server you want."
+            await channeley.send("\n".join(lines))
 
         log_stats("vote", {"streak": str(user.vote_streak)})
     except discord.Forbidden:

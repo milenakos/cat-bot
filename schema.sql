@@ -219,6 +219,7 @@ CREATE TABLE public.profile (
     vote_reward smallint DEFAULT 0,
     vote_cooldown bigint DEFAULT 1,
     vote_streak_claimed integer DEFAULT 0,
+    last_battlepass bigint DEFAULT 0,
     catch_quest character varying(30) DEFAULT ''::character varying,
     catch_progress smallint DEFAULT 0,
     catch_cooldown bigint DEFAULT 1,
