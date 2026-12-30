@@ -349,6 +349,8 @@ class Profile(catpg.Model):
     read_wrapped: bool
     pack_ice: int
     peppermints: int
+    bonus_min_rarity: str
+    bonus_pings_enabled: bool
 
 
 Profile.__annotations__.update({"4k": bool, "8k": bool, "???": bool})
