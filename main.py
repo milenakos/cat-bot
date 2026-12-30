@@ -4421,54 +4421,44 @@ def gen_two_column(elements: list[str]) -> str:
     if len(elements) <= 10:
         return "\n".join(elements)
 
-    def closest_sum(increase):
-        # yes this works by using whitespace chracters
-        shift_values = {"　": 32, " ": 18, " ": 16, " ": 10, " ": 8, " ": 7, " ": 6, " ": 5, " ": 2}
-        nums = list(shift_values.values())
-        num_to_key = {v: k for k, v in shift_values.items()}
-
-        dp: dict[int, tuple[int, int | None, int | None]] = {0: (0, None, None)}
-
-        for s in range(1, 1000):
-            best = None
-            for n in nums:
-                prev = s - n
-                if prev in dp:
-                    count = dp[prev][0] + 1
-                    if best is None or count < best[0]:
-                        best = (count, prev, n)
-            if best is not None:
-                dp[s] = best
-
-        best_sum = None
-        best_dist = None
-        best_count = None
-
-        for s, (count, _, _) in dp.items():
-            dist = abs(s - increase)
-            if best_sum is None or dist < best_dist or (dist == best_dist and best_count is not None and count < best_count):
-                best_sum = s
-                best_dist = dist
-                best_count = count
-
-        used_keys = []
-        s = best_sum
-        while s != 0 and s is not None:
-            _, prev, n = dp[s]
-            assert n is not None
-            used_keys.append(num_to_key[n])
-            s = prev
-
-        return "".join(used_keys)
-
-    def markdown_width(text: str) -> int:
+    def markdown_width(text: str) -> float:
         text = re.sub(r"__(.+?)__", r"\1", text)
-        return sum(msg2img._measure(chunk, msg2img.body_fonts[style]) for style, chunk in msg2img._parse_markdown(text))
+        return sum(msg2img._measure_exact(chunk, msg2img.body_fonts[style]) for style, chunk in msg2img._parse_markdown(text))
 
     mid = (len(elements) + 1) // 2
     odds, evens = elements[:mid], elements[mid:]
     lens = {i: markdown_width(i) for i in odds}
     goal = max(lens.values()) + 50
+
+    # yes this works by using whitespace characters
+    shift_values = {ch: round(msg2img.body_fonts["normal"].getlength(ch) * 4) for ch in "\u3000\u2007\u2002\u2004\u2005 \u2009\u2006\u200a"}
+    nums = list(shift_values.values())
+    num_to_key = {v: k for k, v in shift_values.items()}
+
+    max_target = max(round((goal - width) * 4) for width in lens.values())
+    dp: dict[int, tuple[int, int | None, int | None]] = {0: (0, None, None)}
+    for s in range(1, max_target + max(nums) + 1):
+        best = None
+        for n in nums:
+            prev = s - n
+            if prev in dp:
+                count = dp[prev][0] + 1
+                if best is None or count < best[0]:
+                    best = (count, prev, n)
+        if best is not None:
+            dp[s] = best
+
+    def closest_sum(increase):
+        best_sum = min(dp, key=lambda s: (abs(s - increase), dp[s][0]))
+        used_keys = []
+        s = best_sum
+        while s != 0:
+            _, prev, n = dp[s]
+            assert prev is not None and n is not None
+            used_keys.append(num_to_key[n])
+            s = prev
+        return "".join(used_keys)
+
     result = ""
     for idx, elem in enumerate(odds):
         try:
@@ -4476,7 +4466,7 @@ def gen_two_column(elements: list[str]) -> str:
         except IndexError:
             result += "\n" + elem
             break
-        result += "\n" + elem + closest_sum(goal - lens[elem]) + even
+        result += "\n" + elem + closest_sum(round((goal - lens[elem]) * 4)) + even
     return result
 
 

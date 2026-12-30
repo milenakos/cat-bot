@@ -72,14 +72,15 @@ def _fetch_url(url: str) -> bytes:
 
 FONTS = {
     "normal": _fetch_url("https://discord.com/assets/66d715454104d24e.woff2"),
-    "bold": _fetch_url("https://discord.com/assets/2df2c3ff74408972.woff2"),
+    "semibold": _fetch_url("https://discord.com/assets/2df2c3ff74408972.woff2"),
+    "bold": _fetch_url("https://discord.com/assets/189422196a4f8b53.woff2"),
     "italic": _fetch_url("https://discord.com/assets/dd24010f3cf7def7.woff2"),
     "bold_italic": _fetch_url("https://discord.com/assets/ce3b8055f5114434.woff2"),
 }
 
 body_fonts = {style: ImageFont.truetype(io.BytesIO(f), 32) for style, f in FONTS.items()}
 time_font = ImageFont.truetype(io.BytesIO(FONTS["normal"]), 23)
-badge_font = ImageFont.truetype(io.BytesIO(FONTS["bold"]), 20)
+badge_font = ImageFont.truetype(io.BytesIO(FONTS["semibold"]), 20)
 
 
 def _text_size(font: ImageFont.FreeTypeFont, text: str) -> tuple[float, float]:
@@ -89,6 +90,14 @@ def _text_size(font: ImageFont.FreeTypeFont, text: str) -> tuple[float, float]:
 
 def _measure(text: str, font: ImageFont.FreeTypeFont) -> int:
     return getsize(text, font, emoji_scale_factor=EMOJI_SCALE)[0] if text else 0
+
+
+def _measure_exact(text: str, font: ImageFont.FreeTypeFont) -> float:
+    width = 0.0
+    for line in to_nodes(text):
+        for node in line:
+            width += font.getlength(node.content) if node.type is NodeType.text else 1.375 * font.size
+    return width
 
 
 def _split_keep_spaces(segment: str) -> list[str]:
@@ -366,8 +375,8 @@ def msg2img(message: discord.Message, member: discord.User | discord.Member) -> 
         if deco:
             canvas.paste(deco, (4, 4), deco)
 
-    draw.text((TEXT_X, NAME_Y), nick, font=body_fonts["bold"], fill=color)
-    nick_w = int(_text_size(body_fonts["bold"], nick)[0])
+    draw.text((TEXT_X, NAME_Y), nick, font=body_fonts["semibold"], fill=color)
+    nick_w = int(_text_size(body_fonts["semibold"], nick)[0])
 
     icon_offset = 0
     if isinstance(member, discord.Member) and isinstance(member.display_icon, discord.Asset):
@@ -419,7 +428,7 @@ def bar_graph(values: list[int], labels: list[str] | None = None, color: str = "
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     max_value = max(values, default=0) or 1
-    font = body_fonts["bold"]
+    font = body_fonts["semibold"]
     for i, value in enumerate(values):
         bar_height = max(2, round(value / max_value * height))
         x = i * (bar_width + gap)
