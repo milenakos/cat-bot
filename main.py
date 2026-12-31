@@ -2098,7 +2098,7 @@ async def play_minigame(interaction: discord.Interaction, belated: dict | None =
             split_line = line.split()
             split_line.reverse()
             answer = " ".join(split_line)
-            modal.add_item(TextDisplay(f"## Reverse the word order of this text\n\n{line}"))
+            modal.add_item(TextDisplay(f"## Reverse *the word order* of this text\n-# Not the text itself, only word order\n\n{line}"))
             modal.add_item(discord.ui.TextInput(label="Answer", id=67, min_length=1, max_length=100))
         case "Superior":
             number = mrandom.randint(10_000, 99_999)
@@ -2209,6 +2209,10 @@ async def play_minigame(interaction: discord.Interaction, belated: dict | None =
 
         answer_clean = clean_answer_input(answer_raw)  # user answer
         answer = clean_answer_input(str(answer))  # correct answer
+
+        if cattype == "Professor":
+            # permit "X cat" syntax
+            answer_clean = answer_clean.removesuffix("cat").strip()
 
         correct = False
         match cattype:
