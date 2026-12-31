@@ -1002,7 +1002,7 @@ async def progress(message: discord.Message | discord.Interaction, user: Profile
         if voted_at.weekday() >= 4:
             user.vote_reward *= 2
 
-        if user.vote_streak_claimed > global_user.vote_streak:
+        if user.vote_streak_claimed >= global_user.vote_streak:
             user.vote_streak_claimed = 0
 
         reward_streak = global_user.vote_streak - global_user.vote_streak % 5
@@ -12185,6 +12185,11 @@ async def do_vote(user: User, created_at: float) -> None:
         # streak end
         if user.streak_freezes < 1:
             user.max_vote_streak = max(user.max_vote_streak, user.vote_streak)
+            if user.vote_streak > 0:
+                await _get_pool().execute(
+                    "UPDATE profile SET vote_streak_claimed = 0 WHERE user_id = $1 AND vote_streak_claimed != 0",
+                    user.user_id,
+                )
             user.vote_streak = 1
         else:
             # i initially wanted streak freezes to not increase up
