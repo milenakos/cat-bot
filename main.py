@@ -32,7 +32,7 @@ import sys
 import time
 import traceback
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from enum import IntEnum
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -282,6 +282,8 @@ except FileNotFoundError:
 # d.py doesnt cache app emojis so we do it on our own yippe
 emojis = {}
 
+avatar_upload_messages: dict[int, tuple[int, bytes | None]] = {}
+
 # for mentioning em, will be auto-fetched in on_ready()
 COMMAND_IDS = {}
 
@@ -356,6 +358,10 @@ def plural(word: str, count: int) -> str:
     if count == 1:
         return word
     return word + "s"
+
+
+def file_extension(filename: str) -> str:
+    return filename[filename.rfind(".") :] if "." in filename else ""
 
 
 def log_stats(key: str, tags: dict | None = None, value: float = 1) -> None:
@@ -2398,12 +2404,133 @@ Anyone who cought this cat can play a minigame and potentially **get +3 more!**
         await h.delete(delay=10)
 
 
+CONTENT_SCAN_MEDIA_FLAGS = (1 << 4) | (1 << 6) | (1 << 7)
+CONTENT_SCAN_COMPONENT_FLAGS = (1 << 0) | (1 << 1) | (1 << 2)
+
+
+def _has_flagged_media(value: Any) -> bool:
+    if isinstance(value, list):
+        return any(_has_flagged_media(item) for item in value)
+    if not isinstance(value, dict):
+        return False
+    flags = value.get("flags")
+    if isinstance(flags, int) and flags & CONTENT_SCAN_MEDIA_FLAGS:
+        return True
+    metadata = value.get("content_scan_metadata")
+    if isinstance(metadata, dict):
+        flags = metadata.get("flags")
+        if isinstance(flags, int) and flags & CONTENT_SCAN_COMPONENT_FLAGS:
+            return True
+    return any(_has_flagged_media(child) for child in value.values())
+
+
+async def _delete_donor_message(message_id: int) -> None:
+    try:
+        await bot.get_partial_messageable(config.DONOR_CHANNEL_ID).get_partial_message(message_id).delete()
+    except discord.NotFound:
+        pass
+    except Exception:
+        logger.exception("Failed to delete flagged donor message %s", message_id)
+
+
+async def clear_flagged_donor_media(
+    message_id: int,
+    *,
+    data: Mapping[str, Any] | None = None,
+    user: User | None = None,
+    clear_image: bool = False,
+    clear_custom_cat: bool = False,
+) -> None:
+    await _delete_donor_message(message_id)
+    avatar_reverts = []
+    if (avatar_change := avatar_upload_messages.pop(message_id, None)) is not None:
+        avatar_reverts.append(avatar_change)
+    elif data is not None:
+        seen_guilds = set()
+        for item in data.get("attachments") or []:
+            if not isinstance(item, dict):
+                continue
+            filename = item.get("filename") or ""
+            if not filename.startswith("avatar_"):
+                continue
+            try:
+                guild_id = int(filename.removeprefix("avatar_").split(".", 1)[0])
+            except ValueError:
+                continue
+            if guild_id not in seen_guilds:
+                seen_guilds.add(guild_id)
+                avatar_reverts.append((guild_id, None))
+    for guild_id, previous_avatar in avatar_reverts:
+        try:
+            assert bot.user is not None
+            guild = bot.get_guild(guild_id) or await bot.fetch_guild(guild_id)
+            me = guild.me or await guild.fetch_member(bot.user.id)
+            await me.edit(avatar=previous_avatar)
+            logger.warning("Reverted flagged avatar change in guild %s", guild_id)
+        except Exception:
+            logger.exception("Failed to revert flagged avatar change in guild %s", guild_id)
+    if user is not None:
+        targets = [(user, clear_image, clear_custom_cat)]
+    else:
+        marker = f"/{message_id}/"
+        pattern = f"%/attachments/%/{message_id}/%"
+        targets = [
+            (candidate, marker in (candidate.image or ""), marker in (candidate.custom_image or ""))
+            for candidate in await User.collect("image LIKE $1 OR custom_image LIKE $1", pattern)
+        ]
+    for target, remove_image, remove_custom_cat in targets:
+        changed = False
+        if remove_image and target.image:
+            target.image = ""
+            changed = True
+        if remove_custom_cat and (target.custom_image or target.custom or target.custom_num):
+            target.custom_image = ""
+            target.custom = ""
+            target.custom_num = 0
+            changed = True
+        if not changed:
+            continue
+        await target.save()
+        if remove_custom_cat:
+            em_name = f"{target.user_id}cat"
+            try:
+                for app_emoji in await bot.fetch_application_emojis():
+                    if app_emoji.name == em_name:
+                        await app_emoji.delete()
+                        break
+            except Exception:
+                logger.exception("Failed to delete flagged custom cat emoji for user %s", target.user_id)
+            if emojis.pop(em_name, None) is not None:
+                try:
+                    async with await anyio.open_file("config/emojis_cache.json", "w", encoding="utf-8") as f:
+                        await f.write(json.dumps(emojis))
+                except Exception:
+                    pass
+        log_stats(
+            "supporter_media_flagged",
+            {"image": str(remove_image).lower(), "custom_cat": str(remove_custom_cat).lower()},
+        )
+        logger.warning(
+            "Cleared flagged supporter %s for user %s from donor message %s",
+            "custom cat" if remove_custom_cat else "profile image",
+            target.user_id,
+            message_id,
+        )
+
+
 async def on_raw_message_edit(payload: discord.RawMessageUpdateEvent) -> None:
     # spawn message edits fail if you edit a message too quickly after sending it
     # due to a race with image fetching on discord-side
     if payload.message_id in temp_message_storage:
         temp_message_storage.discard(payload.message_id)
         await temp_message_queue[payload.message_id].put("ok")
+    if payload.channel_id == config.DONOR_CHANNEL_ID and _has_flagged_media(
+        [payload.data.get("attachments"), payload.data.get("embeds"), payload.data.get("components")]
+    ):
+        try:
+            await clear_flagged_donor_media(payload.message_id, data=payload.data)
+        except Exception:
+            logger.exception("Failed to clear flagged donor media from message %s", payload.message_id)
 
 
 async def catch_cat(message: discord.Message) -> None:
@@ -3840,20 +3967,48 @@ async def changeavatar(message: discord.Interaction, avatar: discord.Attachment 
         await message.response.send_message("Invalid file type! Please upload a PNG, JPEG, GIF, or WebP image.", ephemeral=True)
         return
 
+    donor_message = None
+    avatar_value = None
     if avatar:
         try:
             avatar_value = await avatar.read()
         except Exception:
             await message.response.send_message("your image is too weird", ephemeral=True)
             return
-    else:
-        avatar_value = None
+        try:
+            assert message.guild is not None
+            file = discord.File(io.BytesIO(avatar_value))
+            file.filename = f"avatar_{message.guild.id}{file_extension(avatar.filename)}"
+            donor_message = await bot.get_partial_messageable(config.DONOR_CHANNEL_ID).send(file=file)
+        except Exception:
+            logger.exception("Failed to upload avatar to donor channel")
+            await message.response.send_message("Failed to check the avatar image! Try again later.", ephemeral=True)
+            return
+        if donor_message.attachments[0].flags.value & CONTENT_SCAN_MEDIA_FLAGS:
+            await _delete_donor_message(donor_message.id)
+            await message.response.send_message(
+                "This image was flagged, so the avatar wasn't changed.",
+                ephemeral=True,
+            )
+            return
 
     try:
         assert message.guild is not None
+        previous_guild_avatar = None
+        if donor_message is not None and (guild_avatar := message.guild.me.guild_avatar) is not None:
+            try:
+                previous_guild_avatar = await guild_avatar.read()
+            except Exception:
+                previous_guild_avatar = None
         await message.guild.me.edit(avatar=avatar_value)
+        if donor_message is not None:
+            avatar_upload_messages[donor_message.id] = (message.guild.id, previous_guild_avatar)
+            if len(avatar_upload_messages) > 100:
+                avatar_upload_messages.pop(next(iter(avatar_upload_messages)))
         await message.response.send_message("Avatar changed successfully!")
     except Exception:
+        if donor_message is not None:
+            await _delete_donor_message(donor_message.id)
         await message.response.send_message("Failed to change avatar! Your image is too big or you are changing avatars too quickly.", ephemeral=True)
         return
 
@@ -5383,10 +5538,8 @@ if config.DONOR_CHANNEL_ID:
                 await message.response.send_message("You can only upload a new custom cat image every 5 minutes.", ephemeral=True)
                 return
             customcatcooldown.add(message.user.id)
+            msg = None
             try:
-                emojiss = {emoji.name: emoji for emoji in await bot.fetch_application_emojis()}
-                if em_name in emojiss:
-                    await emojiss[em_name].delete()
                 data = await image.read()
 
                 if image.content_type != "image/gif":
@@ -5397,6 +5550,23 @@ if config.DONOR_CHANNEL_ID:
                         img.save(image_binary, format="PNG")
                         image_binary.seek(0)
                         data = image_binary.getvalue()
+
+                # reupload image
+                file = discord.File(io.BytesIO(data))
+                file.filename = "i" + file_extension(image.filename)
+                msg = await bot.get_partial_messageable(config.DONOR_CHANNEL_ID).send(file=file)
+                user.custom_image = msg.attachments[0].url
+                if msg.attachments[0].flags.value & CONTENT_SCAN_MEDIA_FLAGS:
+                    await clear_flagged_donor_media(msg.id, user=user, clear_custom_cat=True)
+                    await message.response.send_message(
+                        "This image was flagged, so your custom cat wasn't saved.",
+                        ephemeral=True,
+                    )
+                    return
+
+                emojiss = {emoji.name: emoji for emoji in await bot.fetch_application_emojis()}
+                if em_name in emojiss:
+                    await emojiss[em_name].delete()
 
                 # upload emoji
                 new_em = await bot.create_application_emoji(name=em_name, image=data)
@@ -5415,16 +5585,6 @@ if config.DONOR_CHANNEL_ID:
                         if cut_count <= 0:
                             break
 
-                # reupload image
-                channeley = bot.get_partial_messageable(config.DONOR_CHANNEL_ID)
-                file = discord.File(io.BytesIO(data))
-                if "." in image.filename:
-                    ext = image.filename[image.filename.rfind(".") :]
-                    file.filename = "i" + ext
-                else:
-                    file.filename = "i"
-                msg = await channeley.send(file=file)
-                user.custom_image = msg.attachments[0].url
                 user.last_inventory_view = int(time.time())
 
                 # update emojis list
@@ -5435,6 +5595,8 @@ if config.DONOR_CHANNEL_ID:
                 except Exception:
                     pass
             except Exception:
+                if msg is not None:
+                    await _delete_donor_message(msg.id)
                 await message.response.send_message("Error creating emoji. Make sure your image is valid and below 256KB.", ephemeral=True)
                 return
         await user.save()
@@ -5564,15 +5726,17 @@ Global bless chance is **{global_bless_chance:.4f}%**""",
             user.color = match.group(0)
         if image and image.content_type in ["image/png", "image/jpeg", "image/gif", "image/webp"]:
             # reupload image
-            channeley = bot.get_partial_messageable(config.DONOR_CHANNEL_ID)
             file = await image.to_file()
-            if "." in file.filename:
-                ext = file.filename[file.filename.rfind(".") :]
-                file.filename = "i" + ext
-            else:
-                file.filename = "i"
-            msg = await channeley.send(file=file)
+            file.filename = "i" + file_extension(file.filename)
+            msg = await bot.get_partial_messageable(config.DONOR_CHANNEL_ID).send(file=file)
             user.image = msg.attachments[0].url
+            if msg.attachments[0].flags.value & CONTENT_SCAN_MEDIA_FLAGS:
+                await clear_flagged_donor_media(msg.id, user=user, clear_image=True)
+                await message.response.send_message(
+                    "This image was flagged, so your profile image wasn't saved.",
+                    ephemeral=True,
+                )
+                return
         await user.save()
         embedVar, _ = await gen_inventory(message.guild.id, message.user, None)
         view = LayoutView(timeout=1)
