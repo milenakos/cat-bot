@@ -450,12 +450,6 @@ class Restore(catpg.Model):
     username: str
 
 
-class Gift(catpg.Model):
-    id: int
-    cat_type: str
-    message: str
-
-
 class Snake(catpg.Model):
     id: int
     active: bool
