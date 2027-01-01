@@ -194,35 +194,32 @@ class Model:
     @classmethod
     async def get_or_create(cls, connection: AnyConnection | None = None, **kwargs) -> Self:
         table = cls.__name__.lower()
-        values = list(kwargs.values())
-        transaction = True
+        lock = connection is not None
         if connection is None:
             connection = _get_pool()
-            transaction = False
 
-        # build column names and placeholders
         columns = list(kwargs.keys())
+        values = list(kwargs.values())
         column_names = ", ".join(f'"{col}"' for col in columns)
+        where = " AND ".join(f'"{col}" = ${i}' for i, col in enumerate(columns, 1))
+
+        # existing row
+        row = await connection.fetchrow(
+            f'SELECT * FROM "{table}" WHERE {where}' + (" FOR UPDATE" if lock else ""),
+            *values,
+        )
+        if row is not None:
+            return cls(row, connection=connection)
+
+        # missing row
         placeholders = ", ".join(f"${i}" for i in range(1, len(columns) + 1))
-
-        # build the upsert updates (no-op updates to trigger RETURNING)
         updates = ", ".join(f'"{col}" = EXCLUDED."{col}"' for col in columns)
-
-        # single query: insert or update (with same values) and return
-        query_string = f'INSERT INTO "{table}" ({column_names}) VALUES ({placeholders}) ON CONFLICT ({column_names}) DO UPDATE SET {updates} RETURNING *;'
-
-        # run the query and return the result
-        result = await connection.fetchrow(query_string, *values)
-        assert result is not None
-
-        # lock row if in transaction
-        if transaction:
-            pk_field = cls._primary_key
-            lock_query = f'SELECT * FROM "{table}" WHERE "{pk_field}" = $1 FOR UPDATE;'
-            result = await connection.fetchrow(lock_query, result[pk_field])
-            assert result is not None
-
-        return cls(result, connection=connection)
+        row = await connection.fetchrow(
+            f'INSERT INTO "{table}" ({column_names}) VALUES ({placeholders}) ON CONFLICT ({column_names}) DO UPDATE SET {updates} RETURNING *;',
+            *values,
+        )
+        assert row is not None
+        return cls(row, connection=connection)
 
     @classmethod
     async def create(cls, connection: AnyConnection | None = None, **kwargs) -> Self:
