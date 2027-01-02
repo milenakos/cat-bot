@@ -357,7 +357,9 @@ CREATE TABLE public.profile (
     aura_tutorial_seen boolean DEFAULT false,
     read_wrapped boolean DEFAULT false,
     pack_ice integer DEFAULT 0,
-    peppermints integer DEFAULT 0
+    peppermints integer DEFAULT 0,
+    bonus_min_rarity character varying(30) DEFAULT 'Fine',
+    bonus_pings_enabled boolean DEFAULT true
 );
 
 ALTER TABLE public.profile OWNER TO cat_bot;
